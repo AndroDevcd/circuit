@@ -70,7 +70,11 @@ class gpio_chip {
         lines_ = kernel_abi.u32_at(info, kernel_abi.GPIOCHIP_INFO_LINES);
     }
 
-    /** every chip the kernel has (`/dev/gpiochip0` to `/dev/gpiochip31`), opened; empty on a machine without any */
+    /**
+     * every chip the kernel has (`/dev/gpiochip0` to `/dev/gpiochip31`), opened, each once; empty on a machine without any.
+     * Raspberry Pi OS links /dev/gpiochip4 to gpiochip0 on every board (the Pi 5's old number): a path to a chip already
+     * found is skipped.
+     */
     static def all() : list<gpio_chip> {
         found := new list<gpio_chip>();
         if(!libc.is_linux()) { return found; }
@@ -78,12 +82,22 @@ class gpio_chip {
             path := "/dev/gpiochip" + n;
             if(!libc.exists(path)) { continue; }
             try {
-                found.add(new gpio_chip(path));
+                chip := new gpio_chip(path);
+                if(is_named_in(found, chip.name())) { chip.close(); }
+                else { found.add(chip); }
             } catch(refused: hardware_exception) {
                 // a chip we may not open (permissions) is not one we can use
             }
         }
         return found;
+    }
+
+    /** is a chip with the kernel name `name` among `chips`? ("" is never: a chip without a name is not matched) */
+    static def is_named_in(chips: list<gpio_chip>, name: string) : bool {
+        foreach(chip in chips) {
+            if(name != "" && chip.name() == name) { return true; }
+        }
+        return false;
     }
 
     /** the chip whose label is `label` (or starts with it), opened; null when there is none. Every other chip looked at is closed again. */

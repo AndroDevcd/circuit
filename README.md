@@ -102,8 +102,8 @@ tests "greenhouse" {
 
 ## On the Pi: the first run
 
-Nothing in this package has run on real hardware yet. The first run on a Pi is also the first run of Sharp's ARM
-build and its C calls on a board. Do this, in order:
+First run on a Raspberry Pi Zero 2 W (64-bit Pi OS): the board, its chip and its header map found, LEDs driven, the
+benchmark below. On a new board, do this, in order:
 
 1. `sharp` and `sharpc -V` work (the `linux-arm64` release).
 2. `println(circuit.diagnose());` prints the board's model, the GPIO chips with their labels and line counts, the
@@ -113,16 +113,17 @@ build and its C calls on a board. Do this, in order:
    `circuit.benchmark(17, 27)` also measures edge-to-handler latency as a histogram and the collector's pauses.
    Put the numbers here.
 
-| on the Pi | toggles a second | edge to handler (median / p99) | longest collector pause |
-|---|---|---|---|
-| (not measured yet) | | | |
+| on the Pi | `lines.write()` | `led.on()/off()` | gpiozero, same loop | edge to handler (median / p99) | longest collector pause |
+|---|---|---|---|---|---|
+| Zero 2 W, `sharpc -O` | 183,618 toggles/s | 158,170 toggles/s | 27,000 toggles/s | (not measured yet) | 0.44 ms |
+
+`lines.write()` is one ioctl a toggle, so it is about what the kernel interface allows on that board; the device layer
+keeps 86% of it, about six times gpiozero's speed with the same loop.
 
 Your user needs to be in the `gpio`, `i2c` and `spi` groups (Pi OS does this for the first user); I2C and SPI are
 switched on with `raspi-config`.
 
-What has never run on hardware: every `extern` call of the pin layer (open, ioctl, poll, read, write, termios), the
-struct layouts against a live kernel (their sizes are tested against the kernel headers), the board detection from
-`/proc/device-tree/model`, sysfs PWM, edge events from a real line, Windows and macOS serial ports. Everything above
+Not yet run on hardware: edge events from a real line, I2C, SPI, sysfs PWM, serial ports (Linux, Windows, macOS). Everything above
 the pin layer runs in the tests on the mock pins.
 
 ## Tests
