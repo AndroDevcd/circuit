@@ -1,0 +1,139 @@
+mod circuit;
+
+import ( std.io, std.c, std.system )
+
+/**
+ * The C library calls the pin layer makes, declared once for the whole package: open, close, read, write, ioctl
+ * (in the shapes it is called with), poll, the termios calls, and errno. The GPIO character device, i2c-dev,
+ * spidev and a serial port are all files: everything is one of these calls with a struct in a byte array.
+ *
+ * `errno()` is read right after a call that answered -1; `fail(...)` makes the hardware_exception with the
+ * system's own words for it. On Windows nothing here may be called (the serial port has its own calls, in
+ * serial.sharp); `is_linux()` and `is_windows()` are the questions to ask first. Everything is static.
+ */
+class libc {
+    extern "unix:c" {
+        static def open(path: string, flags: c_int) : c_int;
+        static def close(fd: c_int) : c_int;
+        static def read(fd: c_int, into: _int8[], count: c_size) : c_ssize;
+        static def write(fd: c_int, from: _int8[], count: c_size) : c_ssize;
+        static def ioctl(fd: c_int, request: c_ulong, bytes: _int8[]) : c_int;
+        static def ioctl(fd: c_int, request: c_ulong, words: _int64[]) : c_int;
+        static def ioctl(fd: c_int, request: c_ulong, words: _int32[]) : c_int;
+        static def ioctl(fd: c_int, request: c_ulong, address: pointer) : c_int;
+        static def poll(records: _int8[], count: c_ulong, timeout_ms: c_int) : c_int;
+        static def tcgetattr(fd: c_int, into: _int8[]) : c_int;
+        static def tcsetattr(fd: c_int, moment: c_int, from: _int8[]) : c_int;
+        static def tcdrain(fd: c_int) : c_int;
+        static def tcflush(fd: c_int, which: c_int) : c_int;
+        static def cfsetispeed(settings: _int8[], speed: c_ulong) : c_int;
+        static def cfsetospeed(settings: _int8[], speed: c_ulong) : c_int;
+        static def strerror(code: c_int) : string;
+        static def usleep(micros: c_uint) : c_int;
+    }
+
+    extern "linux:c" {
+        static def __errno_location() : pointer;
+    }
+
+    extern "mac:c" {
+        static def __error() : pointer;
+    }
+
+    /** true on Linux (the only system with GPIO, I2C, SPI and PWM device files) */
+    static def is_linux() : bool {
+        return io_strings.starts_with(platform_info.platform_id(), "linux");
+    }
+
+    /** true on Windows */
+    static def is_windows() : bool {
+        return platform_info.is_windows();
+    }
+
+    /** true on a unix that is not Linux: taken for macOS (termios with Apple's layout) */
+    static def is_mac() : bool {
+        return !is_windows() && !is_linux();
+    }
+
+    /** the C library's errno of this thread, right after a call that failed */
+    static def errno() : _int64 {
+        if(is_windows()) { return 0; }
+        at : pointer = 0;
+        if(is_linux()) { at = __errno_location(); } else { at = __error(); }
+        if(at == 0) { return 0; }
+        return c_memory.view(at, 4).int32_at(0);
+    }
+
+    /** the system's words for an errno ("No such file or directory") */
+    static def error_text(code: _int64) : string {
+        if(is_windows()) { return "error " + code; }
+        return strerror(code);
+    }
+
+    /** the exception for a call that just failed: "`what`: <the system's words> (errno n)" */
+    static def fail(what: string) : hardware_exception {
+        code : _int64 = errno();
+        return new hardware_exception(what + ": " + error_text(code) + " (errno " + code + ")");
+    }
+
+    /** the exception for a call that just failed, and the errno it failed with (for a caller that reads it) */
+    static def fail_with(what: string, code: _int64) : hardware_exception {
+        return new hardware_exception(what + ": " + error_text(code) + " (errno " + code + ")");
+    }
+
+    /** open(2); throws hardware_exception naming the path when it is refused */
+    static def open_or_throw(path: string, flags: _int64) : _int64 {
+        fd : _int64 = open(path, flags);
+        if(fd < 0) { throw fail("opening " + path); }
+        return fd;
+    }
+
+    /** close(2) of an fd that may be -1 already (then nothing happens) */
+    static def close_quietly(fd: _int64) {
+        if(fd >= 0) { close(fd); }
+    }
+
+    /**
+     * poll(2) on one file descriptor: the events answered (POLLIN and friends), 0 when the time ran out,
+     * -1 when the system refused. `timeout_ms` below 0 waits as long as it takes.
+     */
+    static def poll_one(fd: _int64, events: _int64, timeout_ms: _int64) : _int64 {
+        record := new _int8[kernel_abi.POLLFD_SIZE];
+        kernel_abi.put_u32(record, 0, fd);
+        kernel_abi.put_u16(record, 4, events);
+        answer : _int64 = poll(record, 1, timeout_ms);
+        if(answer < 0) { return -1; }
+        if(answer == 0) { return 0; }
+        return kernel_abi.u16_at(record, 6);
+    }
+
+    /** the whole of a small sysfs or procfs file as text, "" when it cannot be read (no exception) */
+    static def read_small_file(path: string) : string {
+        try {
+            f := new file(path);
+            if(!f.exists()) { return ""; }
+            return f.read_text();
+        } catch(e: throwable) {
+            return "";
+        }
+    }
+
+    /** the names in a directory, empty when it is not there */
+    static def names_in(dir: string) : list<string> {
+        try {
+            if(!new file(dir).exists()) { return new list<string>(); }
+            return directory_listing.names(dir);
+        } catch(e: throwable) {
+            return new list<string>();
+        }
+    }
+
+    /** does the file exist? (a device node counts) */
+    static def exists(path: string) : bool {
+        try {
+            return new file(path).exists();
+        } catch(e: throwable) {
+            return false;
+        }
+    }
+}

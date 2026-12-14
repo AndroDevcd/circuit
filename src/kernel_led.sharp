@@ -1,0 +1,104 @@
+mod circuit;
+
+import ( std.io, std.system )
+
+/**
+ * One of the kernel's own LEDs, through the sysfs LED class: `/sys/class/leds/<name>` with its brightness,
+ * max_brightness and trigger files. The Pi's green activity LED is "ACT" (older kernels: "led0"), the red power
+ * LED "PWR" ("led1"). python-periphery's LED.
+ *
+ *      act := new kernel_led("ACT");
+ *      act.trigger("none");                          // take it from the kernel (it blinks for the SD card otherwise)
+ *      act.on(); act.off();
+ *      act.brightness(act.max_brightness() / 2);     // where the LED has steps
+ *      println(kernel_led.all());                    // the names there are
+ *
+ * This is not a GPIO LED: for one on a pin, see `led`.
+ */
+class kernel_led {
+    private name_ : string;
+    private path_ : string;
+    private max_ : _int64 = 1;
+
+    /** open `/sys/class/leds/<name>`; throws hardware_exception when there is no such LED */
+    kernel_led(name: string) {
+        name_ = name;
+        path_ = "/sys/class/leds/" + name;
+        if(!libc.exists(path_)) { throw new hardware_exception("opening LED " + name + ": " + path_ + " is not there (kernel_led.all() lists the names)"); }
+        text := io_strings.trim(libc.read_small_file(path_ + "/max_brightness"));
+        if(io_strings.is_int(text)) { max_ = io_strings.parse_number(text) as _int64; }
+    }
+
+    /** the names of every LED the kernel has */
+    static def all() : list<string> {
+        names := libc.names_in("/sys/class/leds");
+        io_strings.sort(names);
+        return names;
+    }
+
+    private def write_attribute(attribute: string, value: string) {
+        try {
+            new file(path_ + "/" + attribute).write_text(value + "\n");
+        } catch(refused: throwable) {
+            throw new hardware_exception("writing " + value + " to " + path_ + "/" + attribute + ": " + refused.get_message());
+        }
+    }
+
+    /** the LED's name */
+    def name() : string { return name_; }
+
+    /** the brightest value the LED takes (1 for an LED that is only on or off) */
+    def max_brightness() : _int64 { return max_; }
+
+    /** the brightness now, 0 to max_brightness() */
+    def brightness() : _int64 {
+        text := io_strings.trim(libc.read_small_file(path_ + "/brightness"));
+        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as _int64; }
+        throw new hardware_exception("reading " + path_ + "/brightness: it holds \"" + text + "\"");
+    }
+
+    /** set the brightness, 0 to max_brightness() */
+    def brightness(value: _int64) : self {
+        if(value < 0 || value > max_) { throw new illegal_argument_exception("the brightness of " + name_ + " is 0 to " + max_ + ", not " + value); }
+        write_attribute("brightness", "" + value);
+        return self;
+    }
+
+    /** full brightness */
+    def on() : self { return brightness(max_); }
+
+    /** off */
+    def off() : self { return brightness(0); }
+
+    /** is it lit at all? */
+    def is_lit() : bool { return brightness() > 0; }
+
+    /** the triggers the kernel offers for this LED ("none", "heartbeat", "mmc0" ...) */
+    def triggers() : list<string> {
+        found := new list<string>();
+        foreach(word in io_strings.split(io_strings.trim(libc.read_small_file(path_ + "/trigger")), ' ')) {
+            if(word.size() == 0) { continue; }
+            if(io_strings.starts_with(word, "[") && io_strings.ends_with(word, "]")) { found.add(io_strings.slice(word, 1, word.size() - 1)); }
+            else { found.add(word); }
+        }
+        return found;
+    }
+
+    /** the trigger that drives the LED now ("none" when the program does) */
+    def trigger() : string {
+        foreach(word in io_strings.split(io_strings.trim(libc.read_small_file(path_ + "/trigger")), ' ')) {
+            if(io_strings.starts_with(word, "[") && io_strings.ends_with(word, "]")) { return io_strings.slice(word, 1, word.size() - 1); }
+        }
+        return "none";
+    }
+
+    /** hand the LED to a kernel trigger, or take it back with "none" */
+    def trigger(name: string) : self {
+        write_attribute("trigger", name);
+        return self;
+    }
+
+    override def to_string() : string? {
+        return "LED " + name_ + " (" + path_ + ")";
+    }
+}

@@ -1,0 +1,167 @@
+mod circuit;
+
+import ( std.io, std.di, std.system )
+
+/** the pull resistor of an input pin, as the device layer speaks of it: none, up, or down */
+enum pin_pull { floating, up, down }
+
+/**
+ * One GPIO pin as the devices see it (gpiozero's Pin): a function (input or output), a state (0 or 1, or a duty
+ * cycle 0 to 1 while PWM runs), a pull, the edges to watch, a bounce time, and a handler that is called with the
+ * time and the new state when the pin changes. The devices (led, button, ...) are written against this class
+ * alone; the kernel pins (kernel_pin) and the mock pins (mock_pin) implement it.
+ *
+ *      p := circuit.pins().pin(17);                  // the pin from the factory in use (kernel, or a test's mock)
+ *      p.output_with_state(1);
+ *      p.set_function(input); p.set_pull(up); p.set_edges(both);
+ *      p.when_changed({ ticks: decimal, state: decimal -> ... });
+ *
+ * Times are seconds, from the factory's ticks(). A pin is asked from a pin_factory and closed through it.
+ */
+class pin {
+    /** the pin's name as the board writes it ("GPIO17") */
+    def name() : string;
+    /** the GPIO number */
+    def number() : _int64;
+    /** input or output */
+    def function() : gpio_direction;
+    /** make the pin an input or an output */
+    def set_function(wanted: gpio_direction);
+    /** the state: 0 or 1 for a digital pin, the duty cycle 0 to 1 while PWM runs */
+    def state() : decimal;
+    /** set the state of an output (0 or 1; a duty cycle 0 to 1 when PWM runs); throws pin_exception on an input */
+    def set_state(value: decimal);
+    /** the pull resistor */
+    def pull() : pin_pull;
+    /** set the pull resistor of an input; throws pin_exception on an output or a pin whose pull is fixed */
+    def set_pull(wanted: pin_pull);
+    /** the PWM frequency in Hz, 0 when the pin is plain digital */
+    def frequency() : decimal;
+    /** start PWM at `hz` on an output (the state becomes its duty cycle), or stop it with 0; throws pin_exception when the pin cannot */
+    def set_frequency(hz: decimal);
+    /** can this pin do PWM at all (hardware or software)? */
+    def supports_pwm() : bool;
+    /** the bounce time in seconds, 0 for none */
+    def bounce() : decimal;
+    /** ignore changes that follow another within `seconds` (0: none) */
+    def set_bounce(seconds: decimal);
+    /** the edges that call the handler */
+    def edges() : gpio_edge;
+    /** which edges call the handler */
+    def set_edges(wanted: gpio_edge);
+    /** the handler called on a change, or null */
+    def when_changed() : (decimal, decimal)()?;
+    /** call `handler`(ticks, state) on every change of the watched edges; null to stop */
+    def set_when_changed(handler: (decimal, decimal)()?);
+    /** release the pin: an input, no handler, PWM off */
+    def close();
+
+    /** an output with this state, in one step */
+    def output_with_state(value: decimal) {
+        set_function(output);
+        set_state(value);
+    }
+
+    /** an input with this pull, in one step */
+    def input_with_pull(wanted: pin_pull) {
+        set_function(input);
+        set_pull(wanted);
+    }
+
+    override def to_string() : string? { return name(); }
+}
+
+/**
+ * Where the devices get their pins: the kernel's (kernel_pin_factory, the one a program has) or a test's
+ * (mock_pin_factory, from test_pins()). Also the board, the clock the devices time with, and the questions
+ * circuit.check() asks about the machine. Devices reserve a pin before they take it and release it when they
+ * close, so two devices never hold one pin (pin_in_use_exception).
+ *
+ * The factory in use is `circuit.pins()`: a `replaceable` component, so a test's provide<pin_factory>() stands
+ * in for it the way test_files() stands in for the disk.
+ */
+interface pin_factory {
+    /** the pin with this GPIO number (the same object while it is open) */
+    def pin(number: _int64) : pin;
+    /** the pin with this name ("GPIO17", "BOARD11") */
+    def pin_named(name: string) : pin;
+    /** mark `number` as held by `owner`; throws pin_in_use_exception when another device holds it */
+    def reserve(number: _int64, owner: string);
+    /** forget that `number` is held, and close its pin */
+    def release(number: _int64);
+    /** who holds `number`, "" when nobody */
+    def holder(number: _int64) : string;
+    /** seconds from an arbitrary start: the clock the devices time events with */
+    def ticks() : decimal;
+    /** the board the pins belong to */
+    def board() : board;
+    /** can GPIO be used at all? "" when yes, else the reason (not Linux, no chip) */
+    def gpio_problem() : string;
+    /** is there an I2C bus with this number? */
+    def has_i2c_bus(bus: _int64) : bool;
+    /** does a device answer at `address` on I2C bus `bus`? */
+    def i2c_answers(bus: _int64, address: _int64) : bool;
+    /** is there a serial port at `path`? */
+    def has_serial(path: string) : bool;
+    /** "kernel" or "mock" */
+    def kind() : string;
+    /** close every pin */
+    def close();
+}
+
+/** what a device needs of a pin, for circuit.check(): the GPIO number and how it will be used */
+class pin_need {
+    /** the GPIO number */
+    number : _int64;
+    /** "output", "input" or "pwm" */
+    use : string;
+    /** the device that needs it, for the message */
+    owner : string;
+
+    pin_need(number: _int64, use: string, owner: string) {
+        self->number = number;
+        self->use = use;
+        self->owner = owner;
+    }
+}
+
+/** the pins the devices use: the kernel's, unless a test said test_pins() */
+component circuit_pins {
+    single { replaceable<pin_factory>() { return new kernel_pin_factory() as pin_factory; } }
+}
+
+/** the pins a device may hold and who holds them: the bookkeeping both factories share */
+class pin_registry {
+    private holders : dictionary<_int64, string> = new dictionary<_int64, string>();
+    private guard : string = "pins";
+
+    /** mark `number` as held by `owner`; throws pin_in_use_exception when somebody else holds it */
+    def reserve(number: _int64, owner: string) {
+        lock(guard) {
+            if(holders.contains_key(number)) {
+                throw new pin_in_use_exception("GPIO" + number + " is already in use by " + holders[number] + " (asked for by " + owner + ")");
+            }
+            holders[number] = owner;
+        }
+    }
+
+    /** forget `number` */
+    def release(number: _int64) {
+        lock(guard) {
+            if(holders.contains_key(number)) { holders.remove(number); }
+        }
+    }
+
+    /** who holds `number`, "" when nobody */
+    def holder(number: _int64) : string {
+        lock(guard) {
+            if(holders.contains_key(number)) { return holders[number]; }
+        }
+        return "";
+    }
+
+    /** forget everything */
+    def clear() {
+        lock(guard) { holders.clear(); }
+    }
+}

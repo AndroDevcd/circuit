@@ -1,0 +1,73 @@
+circuit - hardware from Sharp on the Linux kernel interfaces: GPIO, I2C, SPI, PWM and serial; devices, events and circuits that check themselves
+Copyright (c) 2026 the Sharp authors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The pin layer (src/gpio.sharp, i2c.sharp, spi.sharp, serial.sharp, pwm.sharp, kernel_led.sharp) is a port of
+python-periphery (https://github.com/vsergeev/python-periphery): the GPIO character device (v2), i2c-dev, spidev,
+termios serial, sysfs PWM and sysfs LED code of periphery/gpio_cdev2.py, i2c.py, spi.py, serial.py, pwm.py and
+led.py, and the shape of its tests, rewritten in Sharp. python-periphery's license:
+
+MIT License
+
+Copyright (c) 2015-2026 vsergeev / Ivan (Vanya) A. Sergeev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+The device layer (src/device.sharp, outputs.sharp, inputs.sharp, boards.sharp), the mock pins (src/mock_pins.sharp)
+and the Raspberry Pi pin maps (src/board.sharp) are a port of the design of gpiozero
+(https://github.com/gpiozero/gpiozero): gpiozero/devices.py, output_devices.py, input_devices.py, boards.py,
+mixins.py, tones.py, pins/mock.py and pins/data.py, and the rows of its tests, rewritten in Sharp. gpiozero's license:
+
+BSD 3-Clause License
+
+Copyright (c) 2015-2026 Ben Nuttall <ben@bennuttall.com>
+Copyright (c) 2015-2024 Dave Jones <dave@waveform.org.uk>
+Copyright (c) 2016-2019 Andrew Scheller <github@loowis.durge.org>
+Copyright (c) 2020 Fangchen Li <fangchen.li@outlook.com>
+Copyright (c) 2024 Cody Scott <cody.scott@giatec.ca>
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+The struct layouts and ioctl numbers in src/kernel_abi.sharp are the Linux kernel's user space ABI
+(include/uapi/linux/gpio.h, i2c.h, i2c-dev.h, spi/spidev.h, asm-generic/termbits.h), which the kernel publishes for
+user programs; they are facts, not code, and are written here as numbers.

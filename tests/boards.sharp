@@ -1,0 +1,225 @@
+mod circuit_tests_boards;
+
+import ( std.testing, std.io, std.math, circuit )
+
+/**
+ * circuit.boards: gpiozero's tests/test_boards.py for LEDBoard, LEDBarGraph and TrafficLights as named rows on the
+ * mock pins.
+ */
+
+/** the states of three pins as "1,0,1" */
+def three(pins: mock_pin_factory, a: _int64, b: _int64, c: _int64) : string {
+    return "" + pins.mock(a).state() + "," + pins.mock(b).state() + "," + pins.mock(c).state();
+}
+
+/** the values of a mock pin as "0,1,0" */
+def values_of(p: mock_pin) : string {
+    words := new list<string>();
+    foreach(v in p.values()) { words.add("" + v); }
+    return io_strings.join(words, ",");
+}
+
+tests "circuit.boards" {
+    tests "led_board" {
+        test "a board without pins is refused; a PWM board has PWM LEDs in order" {
+            pins := test_pins();
+            expect_throws<illegal_argument_exception>() { led_board.of(new _int64[0]); };
+            expect_throws<illegal_argument_exception>() { led_board.pwm(new _int64[0]); };
+            lights := led_board.pwm(new _int64[] { 2, 3, 4 });
+            expect(lights.count()).should_be(3);
+            expect_true(lights.led(0) is pwm_led);
+            expect_true(lights.is_pwm());
+            expect(lights.led(2).number()).should_be(4);
+            expect(lights.describe()).should_be("led board on GPIO2, 3, 4");
+            expect_throws<out_of_bounds_exception>() { lights.led(3); };
+        }
+        test "on, off and toggle for all or by position" {
+            pins := test_pins();
+            lights := new led_board(2, 3, 4);
+            expect_true(lights.led(0) is led);
+            expect_true(lights.is_active_high());
+            lights.on();
+            expect(three(pins, 2, 3, 4)).should_be("1,1,1");
+            lights.off();
+            expect(three(pins, 2, 3, 4)).should_be("0,0,0");
+            lights.led(0).on();
+            expect(io_strings.join(values_text(lights), ",")).should_be("1,0,0");
+            lights.toggle();
+            expect(three(pins, 2, 3, 4)).should_be("0,1,1");
+            lights.toggle(0, 1);
+            expect(three(pins, 2, 3, 4)).should_be("1,0,1");
+            lights.off(2);
+            expect(three(pins, 2, 3, 4)).should_be("1,0,0");
+            lights.on(1);
+            expect(three(pins, 2, 3, 4)).should_be("1,1,0");
+            lights.off(0, 1);
+            expect(three(pins, 2, 3, 4)).should_be("0,0,0");
+            lights.on(1, 2);
+            expect(three(pins, 2, 3, 4)).should_be("0,1,1");
+            lights.toggle(0);
+            expect(three(pins, 2, 3, 4)).should_be("1,1,1");
+            expect_true(lights.is_lit());
+            expect(lights.value()).should_be(1);
+        }
+        test "an active-low board drives the pins the other way" {
+            pins := test_pins();
+            lights := new led_board(2, 3, 4).active_low();
+            expect_false(lights.is_active_high());
+            lights.on();
+            expect(three(pins, 2, 3, 4)).should_be("0,0,0");
+            lights.off();
+            expect(three(pins, 2, 3, 4)).should_be("1,1,1");
+            lights.led(0).on();
+            expect(three(pins, 2, 3, 4)).should_be("0,1,1");
+            expect(io_strings.join(values_text(lights), ",")).should_be("1,0,0");
+        }
+        test "values are set and read as a list; PWM boards take fractions, plain ones refuse them" {
+            pins := test_pins();
+            lights := new led_board(2, 3, 4);
+            expect(io_strings.join(values_text(lights), ",")).should_be("0,0,0");
+            lights.set_values(new decimal[] { 0, 1, 0 });
+            expect(io_strings.join(values_text(lights), ",")).should_be("0,1,0");
+            expect_throws<illegal_argument_exception>() { lights.set_values(new decimal[] { 0.5, 0, 0 }); };
+            expect_throws<illegal_argument_exception>() { lights.set_values(new decimal[] { 1, 0 }); };
+            lights.close();
+            dim := led_board.pwm(new _int64[] { 2, 3, 4 });
+            dim.set_values(new decimal[] { 0.5, 0, 0.75 });
+            expect(io_strings.join(values_text(dim), ",")).should_be("0.5,0,0.75");
+            expect_throws<illegal_argument_exception>() { dim.set_values(new decimal[] { -1, 0, 0 }); };
+            expect_throws<illegal_argument_exception>() { dim.set_values(new decimal[] { 0, 2, 0 }); };
+            dim.set_value(1);
+            expect(dim.value()).should_be(1);
+        }
+        test "a board blinks all its LEDs together, fades only with PWM, and an LED taken by hand stops the blink" {
+            pins := test_pins();
+            lights := new led_board(4, 5, 6);
+            expect_throws<illegal_argument_exception>() { lights.blink(1, 1, 0.5, 0, 1); };
+            lights.blink(0.1, 0.1, 2).join();
+            expect(values_of(pins.mock(4))).should_be("0,1,0,1,0");
+            expect(values_of(pins.mock(6))).should_be("0,1,0,1,0");
+            lights.blink(1, 0.1);
+            thread.sleep(100);
+            expect_true(lights.is_blinking());
+            lights.led(1).off();
+            expect_false(lights.is_blinking());
+            pins.mock(5).clear_states();
+            lights.blink(1, 0.1);
+            thread.sleep(200);
+            lights.off();
+            expect(values_of(pins.mock(5))).should_be("0,1,0");
+            lights.close();
+            dim := led_board.pwm(new _int64[] { 4, 5 });
+            dim.pulse(0.2, 0.2, 1).join();
+            expect_true(pins.mock(4).values().size() > 8);
+            dim.close();
+        }
+    }
+
+    tests "led_bar" {
+        test "the value lights from the first LED or from the last, and lit_count counts them" {
+            pins := test_pins();
+            bar := new led_bar(2, 3, 4);
+            expect(bar.describe()).should_be("led bar on GPIO2, 3, 4");
+            expect_true(bar.led(0) is led);
+            bar.set_value(0);
+            expect(bar.value()).should_be(0);
+            expect(bar.lit_count()).should_be(0);
+            bar.set_value(1);
+            expect(bar.value()).should_be(1);
+            expect(bar.lit_count()).should_be(3);
+            expect(three(pins, 2, 3, 4)).should_be("1,1,1");
+            bar.set_value(1.0 / 3);
+            expect(bar.value()).should_be_near(1.0 / 3, 0.0001);
+            expect(bar.lit_count()).should_be(1);
+            expect(three(pins, 2, 3, 4)).should_be("1,0,0");
+            bar.set_value(0 - 1.0 / 3);
+            expect(bar.value()).should_be_near(0 - 1.0 / 3, 0.0001);
+            expect(bar.lit_count()).should_be(-1);
+            expect(three(pins, 2, 3, 4)).should_be("0,0,1");
+            bar.led(0).on();
+            bar.led(1).on();
+            expect(bar.value()).should_be(1);
+            bar.led(2).off();
+            expect(bar.value()).should_be_near(2.0 / 3, 0.0001);
+            expect(bar.lit_count()).should_be(2);
+            bar.led(2).on();
+            bar.led(0).off();
+            expect(bar.value()).should_be_near(0 - 2.0 / 3, 0.0001);
+            bar.lit_count(2);
+            expect(bar.value()).should_be_near(2.0 / 3, 0.0001);
+            bar.lit_count(-1);
+            expect(bar.value()).should_be_near(0 - 1.0 / 3, 0.0001);
+            bar.lit_count(-3);
+            expect(bar.value()).should_be(1);
+        }
+        test "an active-low bar lights the other way round on the pins" {
+            pins := test_pins();
+            bar := new led_bar(2, 3, 4).active_low();
+            bar.set_value(0);
+            expect(three(pins, 2, 3, 4)).should_be("1,1,1");
+            bar.set_value(1);
+            expect(three(pins, 2, 3, 4)).should_be("0,0,0");
+            bar.set_value(1.0 / 3);
+            expect(three(pins, 2, 3, 4)).should_be("0,1,1");
+            bar.set_value(0 - 1.0 / 3);
+            expect(three(pins, 2, 3, 4)).should_be("1,1,0");
+        }
+        test "a PWM bar lights the last LED partly" {
+            pins := test_pins();
+            bar := led_bar.pwm(new _int64[] { 2, 3, 4 });
+            expect_true(bar.led(0) is pwm_led);
+            bar.set_value(0.5);
+            expect(bar.value()).should_be(0.5);
+            expect(bar.lit_count()).should_be(1.5);
+            expect(three(pins, 2, 3, 4)).should_be("1,0.5,0");
+            bar.set_value(1.0 / 3);
+            expect(bar.lit_count()).should_be_near(1, 0.0001);
+            bar.set_value(0.5);
+            bar.led(0).set_value(0);
+            bar.led(2).set_value(1);
+            expect(bar.value()).should_be_near(-0.5, 0.0001);
+            expect(bar.lit_count()).should_be_near(-1.5, 0.0001);
+            bar.lit_count(1.5);
+            expect(bar.value()).should_be(0.5);
+        }
+        test "values outside -1 to 1 are refused, and so is a bar without pins" {
+            pins := test_pins();
+            bar := new led_bar(2, 3, 4);
+            expect_throws<illegal_argument_exception>() { bar.set_value(-2); };
+            expect_throws<illegal_argument_exception>() { bar.set_value(2); };
+            expect_throws<illegal_argument_exception>() { bar.lit_count(-4); };
+            expect_throws<illegal_argument_exception>() { bar.lit_count(4); };
+            expect_throws<illegal_argument_exception>() { led_bar.of(new _int64[0]); };
+        }
+    }
+
+    tests "traffic_lights" {
+        test "red, amber and green by name, and amber as yellow" {
+            pins := test_pins();
+            lights := new traffic_lights(2, 3, 4);
+            expect(lights.describe()).should_be("traffic lights on GPIO2, 3, 4");
+            lights.red.on();
+            expect_true(lights.red.is_active());
+            expect_false(lights.amber.is_active());
+            expect_false(lights.yellow().is_active());
+            expect_false(lights.green.is_active());
+            expect(three(pins, 2, 3, 4)).should_be("1,0,0");
+            lights.amber.on();
+            expect(pins.mock(3).state()).should_be(1);
+            lights.yellow().off();
+            expect(pins.mock(3).state()).should_be(0);
+            lights.close();
+            dim := traffic_lights.pwm(2, 3, 4);
+            expect_true(dim.green is pwm_led);
+            dim.green.set_value(0.5);
+            expect(pins.mock(4).state()).should_be(0.5);
+        }
+    }
+}
+
+/** the values of a collection as text pieces */
+def values_text(lights: led_collection) : list<string> {
+    words := new list<string>();
+    foreach(v in lights.values_list()) { words.add("" + v); }
+    return words;
+}

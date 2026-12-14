@@ -1,0 +1,391 @@
+mod circuit;
+
+import ( std.io, std.io.coroutines, std.testing, std.system )
+
+/** one state a mock pin went through: how long after the one before, and the state (0 / 1, or a duty cycle) */
+class pin_state {
+    /** seconds since the previous state */
+    time : decimal;
+    /** the state */
+    value : decimal;
+
+    pin_state(time: decimal, value: decimal) {
+        self->time = time;
+        self->value = value;
+    }
+
+    override def to_string() : string? { return "(" + time + ", " + value + ")"; }
+}
+
+/**
+ * A pin that is not there: it remembers every state it was put in (with the time), can be driven high and low
+ * from the test as if a finger pressed the button, and tells the devices about it exactly as a kernel pin would.
+ * gpiozero's MockPin, MockPWMPin, MockConnectedPin, MockChargingPin and MockTriggerPin in one class, from
+ * mock_pin_factory (test_pins()).
+ *
+ *      pins := test_pins();
+ *      p := pins.pin(17);
+ *      light := new led(17);
+ *      light.on();
+ *      p.state()                                    // 1
+ *      p.values()                                   // [0, 1]: every state the pin went through
+ *
+ *      sense := pins.pin(2);                        // a button's pin
+ *      sense.drive_low();                           // press (GPIO2 is pulled up on a Pi)
+ */
+class mock_pin base pin {
+    private maker : mock_pin_factory;
+    private number_ : _int64;
+    private function_ : gpio_direction = gpio_direction.input;
+    private pull_ : pin_pull = pin_pull.floating;
+    private fixed_pull : bool = false;
+    private state_ : decimal = 0;
+    private bounce_ : decimal = 0;
+    private edges_ : gpio_edge = gpio_edge.both;
+    private frequency_ : decimal = 0;
+    private pwm_ok : bool = true;
+    private handler : (decimal, decimal)()? = null;
+    private states_ : list<pin_state> = new list<pin_state>();
+    private last_change : decimal = 0;
+    // the special behaviours
+    private connected_to : mock_pin? = null;
+    private charge_time_ : decimal = -1;
+    private charger : job? = null;
+    private echo_pin_ : mock_pin? = null;
+    private echo_time_ : decimal = 0.04;
+    private echo : job? = null;
+
+    mock_pin(maker: mock_pin_factory, number: _int64, pwm_ok: bool, fixed_up: bool) {
+        self->maker = maker;
+        number_ = number;
+        self->pwm_ok = pwm_ok;
+        if(fixed_up) {
+            fixed_pull = true;
+            pull_ = pin_pull.up;
+            state_ = 1;
+        }
+        clear_states();
+    }
+
+    override def name() : string { return "GPIO" + number_; }
+    override def number() : _int64 { return number_; }
+    override def function() : gpio_direction { return function_; }
+
+    override def set_function(wanted: gpio_direction) {
+        if(wanted != gpio_direction.input && wanted != gpio_direction.output) { throw new pin_exception("a pin's function is input or output, not " + wanted); }
+        function_ = wanted;
+        if(wanted == gpio_direction.input) {
+            set_pull(pull_);                     // drive the input to its pull
+            if(charge_time_ >= 0) { start_charging(); }
+        } else {
+            stop_charging();
+        }
+    }
+
+    override def state() : decimal { return state_; }
+
+    override def set_state(value: decimal) {
+        if(function_ != gpio_direction.output) { throw new pin_exception("cannot set the state of GPIO" + number_ + ": it is an input"); }
+        if(value < 0 || value > 1) { throw new illegal_argument_exception("a pin state is 0 to 1, not " + value); }
+        written : decimal = value;
+        if(frequency_ == 0) { if(value != 0) { written = 1; } else { written = 0; } }
+        with(connected_to) as other {
+            if(written != 0) { other.drive_high(); } else { other.drive_low(); }
+        }
+        change_state(written);
+        if(echo_pin_ != null && written != 0) { start_echo(); }
+    }
+
+    private def change_state(value: decimal) : bool {
+        if(state_ == value) { return false; }
+        now : decimal = maker.ticks();
+        state_ = value;
+        states_.add(new pin_state(now - last_change, value));
+        last_change = now;
+        return true;
+    }
+
+    override def pull() : pin_pull { return pull_; }
+
+    override def set_pull(wanted: pin_pull) {
+        if(function_ != gpio_direction.input) { throw new pin_exception("cannot set the pull of GPIO" + number_ + ": it is an output"); }
+        if(fixed_pull && wanted != pin_pull.up) { throw new pin_exception("GPIO" + number_ + " has a fixed pull-up resistor"); }
+        pull_ = wanted;
+        if(wanted == pin_pull.up) { drive_high(); }
+        else if(wanted == pin_pull.down) { drive_low(); }
+    }
+
+    override def frequency() : decimal { return frequency_; }
+
+    override def set_frequency(hz: decimal) {
+        if(hz < 0) { throw new illegal_argument_exception("a PWM frequency is 0 (off) or above, not " + hz); }
+        if(hz > 0 && !pwm_ok) { throw new pin_exception("GPIO" + number_ + " does not support PWM (this mock pin was made without it)"); }
+        if(hz > 0 && function_ != gpio_direction.output) { throw new pin_exception("cannot start PWM on GPIO" + number_ + ": it is an input"); }
+        frequency_ = hz;
+        if(hz == 0 && function_ == gpio_direction.output) { change_state(0); }
+    }
+
+    override def supports_pwm() : bool { return pwm_ok; }
+
+    override def bounce() : decimal { return bounce_; }
+
+    override def set_bounce(seconds: decimal) {
+        if(seconds < 0) { throw new illegal_argument_exception("a bounce time is 0 or more seconds, not " + seconds); }
+        bounce_ = seconds;
+    }
+
+    override def edges() : gpio_edge { return edges_; }
+    override def set_edges(wanted: gpio_edge) { edges_ = wanted; }
+    override def when_changed() : (decimal, decimal)()? { return handler; }
+    override def set_when_changed(handler: (decimal, decimal)()?) { self->handler = handler; }
+
+    private def call_handler() {
+        with(handler) as h { h(last_change, state_); }
+    }
+
+    /** the test's finger: the input goes high (an edge event follows when the edges and a handler say so) */
+    def drive_high() {
+        if(function_ != gpio_direction.input) { throw new pin_exception("only an input can be driven: GPIO" + number_ + " is an output"); }
+        if(change_state(1) && (edges_ == gpio_edge.both || edges_ == gpio_edge.rising)) { call_handler(); }
+    }
+
+    /** the test's finger: the input goes low */
+    def drive_low() {
+        if(function_ != gpio_direction.input) { throw new pin_exception("only an input can be driven: GPIO" + number_ + " is an output"); }
+        if(change_state(0) && (edges_ == gpio_edge.both || edges_ == gpio_edge.falling)) { call_handler(); }
+    }
+
+    /** every state the pin went through since clear_states(), the first being the state it had then */
+    def states() : list<pin_state> { return states_; }
+
+    /** the states alone, without the times */
+    def values() : list<decimal> {
+        found := new list<decimal>();
+        foreach(s in states_) { found.add(s.value); }
+        return found;
+    }
+
+    /** forget the history; the current state is the first entry again */
+    def clear_states() {
+        last_change = maker.ticks();
+        states_.clear();
+        states_.add(new pin_state(0, state_));
+    }
+
+    // ---- the special pins
+
+    /** an output whose state drives `input_pin` (as a wire between two header pins would) */
+    def connect_to(input_pin: mock_pin) : self {
+        connected_to = input_pin;
+        return self;
+    }
+
+    /** an input that goes high `seconds` after it is made an input (an LDR charging a capacitor); 0 goes high at once */
+    def charges_in(seconds: decimal) : self {
+        charge_time_ = seconds;
+        return self;
+    }
+
+    /** the charge time of a charging pin, -1 for a plain pin */
+    def charge_time() : decimal { return charge_time_; }
+
+    private def start_charging() {
+        stop_charging();
+        seconds : decimal = charge_time_;
+        charger = launch({ ->
+            if(seconds > 0) { delay(seconds * 1000); }
+            if(function_ == gpio_direction.input) {
+                try { drive_high(); } catch(flipped: pin_exception) { }
+            }
+        });
+    }
+
+    private def stop_charging() {
+        with(charger) as running { running.cancel(); }
+        charger = null;
+    }
+
+    /** a trigger output: when it goes high, `echo_pin` goes high a millisecond later and low after `echo_time()` seconds (an HC-SR04) */
+    def triggers(echo_pin: mock_pin, echo_seconds: decimal) : self {
+        echo_pin_ = echo_pin;
+        echo_time_ = echo_seconds;
+        return self;
+    }
+
+    /** change how long the echo lasts */
+    def echo_time(seconds: decimal) : self {
+        echo_time_ = seconds;
+        return self;
+    }
+
+    private def start_echo() {
+        with(echo) as running { running.join(); }
+        target : mock_pin = echo_pin_!!;
+        length : decimal = echo_time_;
+        echo = launch_on(dispatchers.io(), { ->
+            thread.sleep(1);
+            target.drive_high();
+            if(length > 0) { thread.sleep(length * 1000); }
+            target.drive_low();
+        });
+    }
+
+    override def close() {
+        stop_charging();
+        handler = null;
+        frequency_ = 0;
+        function_ = gpio_direction.input;
+        set_pull(pull_);
+    }
+}
+
+/**
+ * Pins for tests: every pin a mock_pin, remembered and inspected. From test_pins() in a test (then every device
+ * made in that test runs on these pins), or made by hand for a program that wants to run without hardware.
+ *
+ *      pins := test_pins();                           // a Raspberry Pi 4 Model B, I2C off, no I2C devices
+ *      pins := test_pins("Raspberry Pi 5 Model B");   // another model's pin map
+ *      pins.i2c_device(1, 0x76);                      // "a BME280 answers at 0x76 on bus 1" for circuit.check()
+ *      pins.serial_port("/dev/ttyUSB0");              // "this serial port exists"
+ *      pins.enable_i2c();                             // GPIO 2 and 3 belong to the bus now
+ *      pins.no_pwm();                                 // pins made from now on refuse PWM (gpiozero's default)
+ *      pins.reset();                                  // every pin forgotten
+ *
+ * On a Pi GPIO 2 and 3 have fixed pull-up resistors, and the mock knows it (as gpiozero's does).
+ */
+class mock_pin_factory : pin_factory {
+    private pins : dictionary<_int64, mock_pin> = new dictionary<_int64, mock_pin>();
+    private registry : pin_registry = new pin_registry();
+    private board_ : board;
+    private pwm : bool = true;
+    private i2c_devices : list<string> = new list<string>();
+    private serial_ports : list<string> = new list<string>();
+    private gpio_problem_ : string = "";
+    private guard : string = "mock pins";
+
+    /** the pins of a Raspberry Pi 4 Model B */
+    mock_pin_factory() {
+        board_ = board.named("Raspberry Pi 4 Model B Rev 1.4 (mock)");
+    }
+
+    /** the pins of the board `model` names (board.named) */
+    mock_pin_factory(model: string) {
+        board_ = board.named(model);
+    }
+
+    /** pins made from now on refuse PWM (set_frequency throws pin_exception), as gpiozero's plain MockPin does */
+    def no_pwm() : self { pwm = false; return self; }
+
+    /** pins made from now on do PWM (the default) */
+    def with_pwm() : self { pwm = true; return self; }
+
+    /** a device answers at `address` on I2C bus `bus` from now on */
+    def i2c_device(bus: _int64, address: _int64) : self {
+        i2c_devices.add("" + bus + ":" + address);
+        return self;
+    }
+
+    /** the serial port `path` exists from now on */
+    def serial_port(path: string) : self {
+        serial_ports.add(path);
+        return self;
+    }
+
+    /** the I2C1 bus is switched on: GPIO 2 and 3 belong to it (board.i2c1_enabled) */
+    def enable_i2c() : self { board_.i2c1_enabled = true; board_.i2c1_path = "/dev/i2c-1"; return self; }
+
+    /** SPI0 is switched on: GPIO 7 to 11 belong to it */
+    def enable_spi() : self { board_.spi0_enabled = true; return self; }
+
+    /** the UART is switched on: GPIO 14 and 15 belong to it */
+    def enable_uart() : self { board_.uart0_enabled = true; board_.uart0_path = "/dev/serial0"; return self; }
+
+    /** pretend GPIO cannot be used at all, with this reason (what a machine without a chip says) */
+    def without_gpio(reason: string) : self { gpio_problem_ = reason; return self; }
+
+    /** the mock pin with this number (made when first asked) */
+    def mock(number: _int64) : mock_pin {
+        lock(guard) {
+            if(pins.contains_key(number)) { return pins[number]; }
+            if(!board_.is_on_header(number)) {
+                throw new illegal_argument_exception("GPIO" + number + " is not a pin of " + board_.model + " (its header has GPIO 0 to " + (board_.gpio_count - 1) + ", not all of them)");
+            }
+            fixed_up : bool = board_.has_fixed_pull_up(number);
+            made := new mock_pin(self, number, pwm, fixed_up);
+            pins[number] = made;
+            return made;
+        }
+    }
+
+    override def pin(number: _int64) : pin { return mock(number); }
+
+    override def pin_named(name: string) : pin {
+        number : _int64 = board_.gpio_of(name);
+        if(number < 0) { throw new illegal_argument_exception("\"" + name + "\" names no pin (GPIO17, 17, BOARD11 and J8:11 do)"); }
+        return mock(number);
+    }
+
+    override def reserve(number: _int64, owner: string) { registry.reserve(number, owner); }
+
+    override def release(number: _int64) {
+        registry.release(number);
+        lock(guard) {
+            if(pins.contains_key(number)) { pins[number].close(); }
+        }
+    }
+
+    override def holder(number: _int64) : string { return registry.holder(number); }
+
+    override def ticks() : decimal { return nano_time().value / 1000000000.0; }
+
+    override def board() : board { return board_; }
+
+    override def gpio_problem() : string { return gpio_problem_; }
+
+    override def has_i2c_bus(bus: _int64) : bool {
+        if(bus == 1 && board_.i2c1_enabled) { return true; }
+        foreach(entry in i2c_devices) { if(io_strings.starts_with(entry, "" + bus + ":")) { return true; } }
+        return false;
+    }
+
+    override def i2c_answers(bus: _int64, address: _int64) : bool {
+        return i2c_devices.contains("" + bus + ":" + address);
+    }
+
+    override def has_serial(path: string) : bool { return serial_ports.contains(path); }
+
+    override def kind() : string { return "mock"; }
+
+    /** forget every pin and every reservation (the board and the I2C / serial answers stay) */
+    def reset() {
+        lock(guard) {
+            foreach(number in pins.keys()) { pins[number].close(); }
+            pins.clear();
+            registry.clear();
+        }
+    }
+
+    override def close() { reset(); }
+}
+
+/**
+ * From here to the end of this test every pin is a mock: devices made in the test run on them, and the test drives
+ * and inspects them (std.testing's way: test_files(), test_time()). The board is a Raspberry Pi 4 Model B.
+ *
+ *      pins := test_pins();
+ *      light := new led(17);
+ *      light.on();
+ *      expect(pins.pin(17).state()).should_be(1);
+ */
+def test_pins() : mock_pin_factory {
+    made := new mock_pin_factory();
+    provide<pin_factory>() { return made as pin_factory; };
+    return made;
+}
+
+/** test_pins() with the pin map of the board `model` names ("Raspberry Pi 5 Model B", "Raspberry Pi Model B Rev 1") */
+def test_pins(model: string) : mock_pin_factory {
+    made := new mock_pin_factory(model);
+    provide<pin_factory>() { return made as pin_factory; };
+    return made;
+}

@@ -1,0 +1,346 @@
+mod circuit_tests_inputs;
+
+import ( std.testing, std.io, std.io.coroutines, std.math, circuit )
+
+/**
+ * circuit.inputs: gpiozero's tests/test_inputs.py as named rows on the mock pins: inputs and their pulls, events
+ * and waits, the button with its hold, the smoothed sensors, the light and distance sensors on the charging and
+ * trigger mock pins, and the rotary encoder's state machine.
+ */
+
+/** one step clockwise on an encoder's two pins */
+def rotate_cw(a: mock_pin, b: mock_pin) {
+    a.drive_low(); b.drive_low(); a.drive_high(); b.drive_high();
+}
+
+/** one step counter-clockwise */
+def rotate_ccw(a: mock_pin, b: mock_pin) {
+    b.drive_low(); a.drive_low(); b.drive_high(); a.drive_high();
+}
+
+tests "circuit.inputs" {
+    tests "levels" {
+        test "a new input pulls its pin: up when asked, down by default" {
+            pins := test_pins();
+            p := pins.mock(4);
+            sense := new plain_input(4).pull_up();
+            expect_true(p.function() == gpio_direction.input);
+            expect_true(p.pull() == pin_pull.up);
+            expect_true(sense.is_pull_up());
+            expect(sense.describe()).should_be("input on GPIO4");
+            sense.close();
+            other := new plain_input(4);
+            expect_true(p.pull() == pin_pull.down);
+            expect_false(other.is_pull_up());
+        }
+        test "active low with a pull-up, active high with a pull-down" {
+            pins := test_pins();
+            p := pins.mock(2);
+            low := new plain_input(2).pull_up();
+            p.drive_high();
+            expect_false(low.is_active());
+            p.drive_low();
+            expect_true(low.is_active());
+            expect(low.value()).should_be(1);
+            low.close();
+            q := pins.mock(4);
+            high := new plain_input(4);
+            q.drive_high();
+            expect_true(high.is_active());
+            q.drive_low();
+            expect_false(high.is_active());
+        }
+        test "GPIO2 has a fixed pull-up: an input there is pulled up by itself, and pulling it down is a pin_exception" {
+            pins := test_pins();
+            sense := new plain_input(2);
+            expect_true(sense.is_pull_up());
+            expect_throws<pin_exception>() { sense.pull_down(); };
+        }
+        test "a floating pin says which level is active" {
+            pins := test_pins();
+            p := pins.mock(4);
+            sense := new plain_input(4).floating_active_low();
+            p.drive_high();
+            expect_false(sense.is_active());
+            p.drive_low();
+            expect_true(sense.is_active());
+            sense.close();
+            other := new plain_input(4).floating_active_high();
+            p.drive_high();
+            expect_true(other.is_active());
+            p.drive_low();
+            expect_false(other.is_active());
+            expect_throws<invalid_operation_exception>() { other.set_value(1); };
+        }
+    }
+
+    tests "events" {
+        test "when_activated fires on the rise, when_deactivated on the fall, each once" {
+            pins := test_pins();
+            p := pins.mock(4);
+            sense := new digital_input_device(4);
+            ups := new atomic_int();
+            downs := new atomic_int();
+            sense.when_activated({ -> ups.increment(); });
+            sense.when_deactivated({ -> downs.increment(); });
+            expect(ups.read()).should_be(0);
+            p.drive_high();
+            expect(ups.read()).should_be(1);
+            expect(downs.read()).should_be(0);
+            p.drive_low();
+            expect(downs.read()).should_be(1);
+            p.drive_low();
+            expect(downs.read()).should_be(1);
+            sense.when_activated(null);
+            p.drive_high();
+            expect(ups.read()).should_be(1);
+        }
+        test "wait_for_active and wait_for_inactive answer the state, within a time limit" {
+            pins := test_pins();
+            p := pins.mock(4);
+            sense := new digital_input_device(4);
+            p.drive_high();
+            expect_true(sense.wait_for_active(1));
+            expect_false(sense.wait_for_inactive(0));
+            expect_false(sense.active_time() == null);
+            expect_true(sense.inactive_time() == null);
+            p.drive_low();
+            expect_true(sense.wait_for_inactive(1));
+            expect_false(sense.wait_for_active(0.05));
+            expect_true(sense.active_time() == null);
+        }
+        test "a bounce time below 0 is refused; the pin is told the bounce" {
+            pins := test_pins();
+            sense := new digital_input_device(4).bounce_time(0.02);
+            expect(pins.mock(4).bounce()).should_be_near(0.02, 0.0001);
+            expect_throws<illegal_argument_exception>() { sense.bounce_time(-1); };
+        }
+    }
+
+    tests "button" {
+        test "a button is pulled up, pressed when low, with wait_for_press and wait_for_release" {
+            pins := test_pins();
+            p := pins.mock(2);
+            press := new button(2);
+            expect(press.describe()).should_be("button on GPIO2");
+            expect_true(p.pull() == pin_pull.up);
+            expect_false(press.is_pressed());
+            p.drive_low();
+            expect_true(press.is_pressed());
+            expect_true(press.wait_for_press(1));
+            expect_false(press.pressed_time() == null);
+            p.drive_high();
+            expect_false(press.is_pressed());
+            expect_true(press.wait_for_release(1));
+        }
+        test "when_pressed and when_released run on the edges" {
+            pins := test_pins();
+            p := pins.mock(2);
+            press := new button(2);
+            log := new list<string>();
+            press.when_pressed({ -> log.add("down"); });
+            press.when_released({ -> log.add("up"); });
+            p.drive_low();
+            p.drive_high();
+            p.drive_low();
+            expect(io_strings.join(log, " ")).should_be("down up down");
+        }
+        test "when_held fires after hold_time, repeats when asked, and stops on release" {
+            pins := test_pins();
+            p := pins.mock(2);
+            press := new button(2);
+            held := new atomic_int();
+            expect_throws<illegal_argument_exception>() { press.hold_time(-1); };
+            press.hold_time(0.1);
+            expect(press.hold_time()).should_be_near(0.1, 0.0001);
+            expect_false(press.is_hold_repeat());
+            press.when_held({ -> held.increment(); });
+            p.drive_low();
+            thread.sleep(250);
+            expect(held.read()).should_be(1);
+            expect_true(press.is_held());
+            expect_true(press.held_time()!! >= 0);
+            p.drive_high();
+            expect_false(press.is_held());
+            expect_true(press.held_time() == null);
+            press.hold_repeat();
+            held.write(0);
+            p.drive_low();
+            thread.sleep(350);
+            expect_true(held.read() >= 2);
+            p.drive_high();
+            count : _int64 = held.read();
+            thread.sleep(150);
+            expect(held.read()).should_be(count);
+            press.close();
+        }
+    }
+
+    tests "smoothed" {
+        test "a line sensor sees the line when its pin is low" {
+            pins := test_pins();
+            p := pins.mock(4);
+            track := new line_sensor(4);
+            expect(track.describe()).should_be("line sensor on GPIO4");
+            expect(track.queue_len()).should_be(5);
+            expect(track.threshold()).should_be(0.5);
+            expect_throws<illegal_argument_exception>() { track.threshold(1); };
+            p.drive_low();
+            expect_true(track.wait_for_line(1));
+            expect_true(track.line_detected());
+            p.drive_high();
+            expect_true(track.wait_for_no_line(1));
+            expect_false(track.line_detected());
+            track.close();
+        }
+        test "a motion sensor sees motion when its pin is high" {
+            pins := test_pins();
+            p := pins.mock(4);
+            pir := new motion_sensor(4);
+            p.drive_high();
+            expect_true(pir.wait_for_motion(1));
+            expect_true(pir.motion_detected());
+            p.drive_low();
+            expect_true(pir.wait_for_no_motion(1));
+            expect_false(pir.motion_detected());
+            pir.close();
+        }
+        test "a light sensor on a charging pin: a slow charge is dark, an instant one is light" {
+            pins := test_pins();
+            p := pins.mock(4).charges_in(0.1);
+            ldr := new light_sensor(4);
+            expect(ldr.describe()).should_be("light sensor on GPIO4");
+            expect_true(ldr.wait_for_dark(3));
+            expect_false(ldr.light_detected());
+            p.charges_in(0);
+            expect_true(ldr.wait_for_light(3));
+            expect_true(ldr.light_detected());
+            ldr.close();
+        }
+        test "a distance sensor on a trigger pin: a long echo is far, no echo is near; the distances scale" {
+            pins := test_pins();
+            echo_pin := pins.mock(4);
+            trig_pin := pins.mock(5).triggers(echo_pin, 0.02);
+            sonar := new distance_sensor(4, 5);
+            expect_throws<illegal_argument_exception>() { sonar.max_distance(-1); };
+            expect(sonar.describe()).should_contain("distance sensor on GPIO4");
+            expect(sonar.max_distance()).should_be(1);
+            expect_same(sonar.trigger(), trig_pin);
+            expect_same(sonar.echo(), echo_pin);
+            expect_true(sonar.wait_for_out_of_range(3));
+            expect_false(sonar.in_range());
+            expect(sonar.distance()).should_be(1);
+            trig_pin.echo_time(0);
+            expect_true(sonar.wait_for_in_range(3));
+            expect_true(sonar.in_range());
+            expect_true(sonar.distance() < sonar.threshold_distance());
+            sonar.threshold_distance(0.1);
+            expect(sonar.threshold_distance()).should_be_near(0.1, 0.0001);
+            sonar.max_distance(20);
+            expect(sonar.max_distance()).should_be(20);
+            expect(sonar.threshold_distance()).should_be_near(0.1, 0.0001);
+            sonar.close();
+            expect(pins.holder(5)).should_be("");
+        }
+    }
+
+    tests "encoder" {
+        test "a full sequence is one step; the other way round takes it back" {
+            pins := test_pins();
+            a := pins.mock(20);
+            b := pins.mock(21);
+            knob := new rotary_encoder(20, 21);
+            expect_throws<illegal_argument_exception>() { knob.threshold_steps(2, 0); };
+            expect(knob.describe()).should_be("rotary encoder on GPIO20 and GPIO21");
+            expect(knob.steps()).should_be(0);
+            expect(knob.value()).should_be(0);
+            expect_false(knob.is_wrap());
+            a.drive_low();
+            b.drive_low();
+            expect(knob.steps()).should_be(0);
+            a.drive_high();
+            b.drive_high();
+            expect(knob.steps()).should_be(1);
+            rotate_ccw(a, b);
+            expect(knob.steps()).should_be(0);
+            knob.close();
+            expect_true(knob.is_closed());
+        }
+        test "jiggle inside a sequence is allowed" {
+            pins := test_pins();
+            a := pins.mock(20);
+            b := pins.mock(21);
+            knob := new rotary_encoder(20, 21);
+            a.drive_low(); a.drive_high(); a.drive_low();
+            b.drive_low(); b.drive_high(); b.drive_low();
+            a.drive_high(); a.drive_low(); a.drive_high();
+            b.drive_high();
+            expect(knob.steps()).should_be(1);
+        }
+        test "max_steps stops the count; wrap() carries it round; threshold_steps makes a range active" {
+            pins := test_pins();
+            a := pins.mock(20);
+            b := pins.mock(21);
+            knob := new rotary_encoder(20, 21).max_steps(4);
+            seen := new list<string>();
+            for(i : _int64 = 0; i < 6; i++) { rotate_cw(a, b); seen.add("" + knob.steps()); }
+            expect(io_strings.join(seen, ",")).should_be("1,2,3,4,4,4");
+            knob.close();
+            round := new rotary_encoder(20, 21).max_steps(4).wrap();
+            seen.clear();
+            for(i : _int64 = 0; i < 9; i++) { rotate_cw(a, b); seen.add("" + round.steps()); }
+            expect(io_strings.join(seen, ",")).should_be("1,2,3,4,-4,-3,-2,-1,0");
+            round.close();
+            ranged := new rotary_encoder(20, 21).max_steps(4).threshold_steps(2, 4);
+            expect(ranged.threshold_low_step()).should_be(2);
+            wrong := new list<string>();
+            for(i : _int64 = 0; i < 4; i++) {
+                rotate_cw(a, b);
+                if(ranged.is_active() != (2 <= ranged.steps() && ranged.steps() <= 4)) { wrong.add("at " + ranged.steps()); }
+            }
+            expect(io_strings.join(wrong, ",")).should_be("");
+        }
+        test "steps and value can be set; max_steps 0 counts without limit and values 0" {
+            pins := test_pins();
+            a := pins.mock(20);
+            b := pins.mock(21);
+            knob := new rotary_encoder(20, 21).max_steps(4);
+            rotate_cw(a, b);
+            expect(knob.value()).should_be(0.25);
+            knob.set_steps(0);
+            expect(knob.value()).should_be(0);
+            rotate_ccw(a, b);
+            expect(knob.steps()).should_be(-1);
+            expect(knob.value()).should_be(-0.25);
+            knob.set_value(0);
+            expect(knob.steps()).should_be(0);
+            knob.set_steps(9);
+            expect(knob.steps()).should_be(4);
+            knob.close();
+            free := new rotary_encoder(20, 21).max_steps(0);
+            rotate_cw(a, b);
+            expect(free.steps()).should_be(1);
+            expect(free.value()).should_be(0);
+        }
+        test "when_rotated and the two directions fire; the waits answer" {
+            pins := test_pins();
+            a := pins.mock(20);
+            b := pins.mock(21);
+            knob := new rotary_encoder(20, 21);
+            log := new list<string>();
+            knob.when_rotated({ -> log.add("any"); });
+            knob.when_rotated_clockwise({ -> log.add("cw"); });
+            knob.when_rotated_counter_clockwise({ -> log.add("ccw"); });
+            rotate_cw(a, b);
+            expect(io_strings.join(log, " ")).should_be("cw any");
+            rotate_ccw(a, b);
+            expect(io_strings.join(log, " ")).should_be("cw any ccw any");
+            expect_false(knob.wait_for_rotate(0));
+            turned := launch({ -> delay(50); rotate_cw(a, b); });
+            expect_true(knob.wait_for_rotate_clockwise(2));
+            turned.join();
+            expect_false(knob.wait_for_rotate_counter_clockwise(0.05));
+            knob.close();
+        }
+    }
+}

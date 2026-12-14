@@ -1,0 +1,363 @@
+mod circuit;
+
+import ( std.io, std.io.coroutines, std.sync, std.di, std.system, std.time )
+
+/**
+ * What every device is: something with a value, a yes-or-no "is it active", pins it needs, and a close(). The
+ * design is gpiozero's Device: the LEDs, buttons, motors and sensors below all keep these words, so a thing that
+ * works with one works with all (`source`, the collections, the circuit's checks).
+ *
+ *      light.value()                   // 0 or 1 for an LED, 0 to 1 for a PWM LED, -1 to 1 for a motor or servo
+ *      light.set_value(0.5)
+ *      light.is_active()
+ *      light.close()
+ *
+ * SOURCES. An output can follow another device, or any function that gives a number, read every source_delay()
+ * seconds (0.01 by default) on a fiber:
+ *
+ *      light.source(sensor);                               // the LED shows the sensor
+ *      light.source({ -> (decimal) return 1 - sensor.value(); });
+ *      light.source(values.negated(sensor));               // the helpers of class `values`
+ *      light.no_source();
+ *
+ * OPENING. A device made on its own takes its pins at once (after checking them against the board). A device made
+ * inside a circuit (rig.led(17), or `circuit { }`) waits: circuit.check() looks at every pin of every device first
+ * and opens them all when nothing is wrong. Until then a device that is asked to do something throws
+ * illegal_state_exception. is_open() tells.
+ */
+class device {
+    protected closed_ : bool = false;
+    protected opened_ : bool = false;
+    protected rig_ : circuit? = null;
+    protected kind_ : string = "device";
+    private source_job : job? = null;
+    private source_delay_ : decimal = 0.01;
+
+    /** the value: 0 / 1 for a digital device, 0 to 1 for PWM, -1 to 1 for a motor, servo or encoder */
+    def value() : decimal;
+    /** set the value (an input throws invalid_operation_exception) */
+    def set_value(value: decimal);
+    /** is the device active (lit, pressed, running, in range ...)? */
+    def is_active() : bool;
+    /** take the pins and configure them: called once, by the circuit after check() or by ready() at construction */
+    def open_pins();
+    /** give the pins back */
+    def close_pins();
+    /** the pins this device needs, for circuit.check() */
+    def pin_needs() : list<pin_need>;
+    /** a short name for messages: "led on GPIO17" */
+    def describe() : string;
+
+    /**
+     * Every constructor ends with this: inside a circuit that is being built the device is registered and waits
+     * for check(); on its own it is checked against the board and opened now.
+     */
+    protected def ready() {
+        with(circuit.building()) as rig {
+            rig_ = rig;
+            rig.register(self);
+            return;
+        }
+        circuit.check_alone(self);
+        open_now();
+    }
+
+    /** open the pins unless they are open already (the circuit calls this after check()) */
+    def open_now() {
+        if(opened_ || closed_) { return; }
+        opened_ = true;
+        open_pins();
+    }
+
+    /** are the pins taken and configured? */
+    def is_open() : bool { return opened_ && !closed_; }
+
+    /** was close() called? */
+    def is_closed() : bool { return closed_; }
+
+    /** throw unless the device may be used right now */
+    def must_be_open() {
+        if(closed_) { throw new device_closed_exception(describe() + " is closed"); }
+        if(!opened_) { throw new illegal_state_exception(describe() + " is not open yet: it was made inside a circuit that has not been checked; call check() on the circuit first"); }
+    }
+
+    /** stop following a source, release the pins; harmless twice */
+    def close() {
+        if(closed_) { return; }
+        no_source();
+        if(opened_) { close_pins(); }
+        closed_ = true;
+    }
+
+    /** the time the devices measure with, in seconds (the pin factory's clock) */
+    def ticks() : decimal { return circuit.pins().ticks(); }
+
+    // ---- sources
+
+    /** follow `from`: every source_delay() seconds this device's value is set to from.value() */
+    def source(from: device) : self {
+        return source({ -> (decimal) return from.value(); });
+    }
+
+    /** follow `values`: every source_delay() seconds this device's value is set to what the function gives */
+    def source(values: ()(decimal)) : self {
+        no_source();
+        wait : decimal = source_delay_;
+        source_job = launch({ ->
+            while(!closed_) {
+                set_value(values());
+                delay(wait * 1000);
+            }
+        });
+        return self;
+    }
+
+    /** stop following a source */
+    def no_source() : self {
+        with(source_job) as running { running.cancel(); }
+        source_job = null;
+        return self;
+    }
+
+    /** is the device following a source? */
+    def has_source() : bool { return source_job != null; }
+
+    /** the seconds between two readings of the source (0.01 by default) */
+    def source_delay() : decimal { return source_delay_; }
+
+    /** set the seconds between two readings of the source */
+    def source_delay(seconds: decimal) : self {
+        if(seconds < 0) { throw new illegal_argument_exception("source_delay is 0 or more seconds, not " + seconds); }
+        source_delay_ = seconds;
+        return self;
+    }
+
+    /** this device's value as a function, for another device's source() or the helpers of `values` */
+    def values() : ()(decimal) {
+        return { -> (decimal) return value(); };
+    }
+
+    override def to_string() : string? { return describe(); }
+}
+
+/**
+ * Functions over values for source(): gpiozero's tools. Each takes a device and gives a value function another
+ * device can follow.
+ *
+ *      light.source(values.negated(sense));                        // on when the button is not pressed
+ *      light.source(values.scaled(pot, 0, 0.5));                   // dimmed to half
+ *      light.source(values.all_of(sense_a, sense_b));              // both pressed
+ *      light.source(values.averaged(left, right));
+ */
+class values {
+    /** 1 where `from` is 0 and 0 where it is not */
+    static def negated(from: device) : ()(decimal) {
+        return { -> (decimal) if(from.value() != 0) { return 0; } return 1; };
+    }
+
+    /** 1 - value: a dimmer the other way round */
+    static def inverted(from: device) : ()(decimal) {
+        return { -> (decimal) return 1 - from.value(); };
+    }
+
+    /** the value 0 to 1 moved into `low` to `high` */
+    static def scaled(from: device, low: decimal, high: decimal) : ()(decimal) {
+        return { -> (decimal) return low + from.value() * (high - low); };
+    }
+
+    /** the value kept between `low` and `high` */
+    static def clamped(from: device, low: decimal, high: decimal) : ()(decimal) {
+        return { -> (decimal) v := from.value(); if(v < low) { return low; } if(v > high) { return high; } return v; };
+    }
+
+    /** 1 when the value is at least `threshold`, else 0 */
+    static def booleanized(from: device, threshold: decimal) : ()(decimal) {
+        return { -> (decimal) if(from.value() >= threshold) { return 1; } return 0; };
+    }
+
+    /** 1 when both are active */
+    static def all_of(a: device, b: device) : ()(decimal) {
+        return { -> (decimal) if(a.is_active() && b.is_active()) { return 1; } return 0; };
+    }
+
+    /** 1 when either is active */
+    static def any_of(a: device, b: device) : ()(decimal) {
+        return { -> (decimal) if(a.is_active() || b.is_active()) { return 1; } return 0; };
+    }
+
+    /** the mean of the two values */
+    static def averaged(a: device, b: device) : ()(decimal) {
+        return { -> (decimal) return (a.value() + b.value()) / 2; };
+    }
+}
+
+/**
+ * The base of every device that owns GPIO pins of its own (gpiozero's GPIODevice): one main pin, and for a few
+ * devices extra ones (a distance sensor's trigger). It reserves the pins with the factory when it opens, asks the
+ * factory for the pin objects, configures them (configure_pin, each device's own) and releases them when it closes.
+ */
+class gpio_device base device {
+    protected number_ : _int64;
+    protected pin_ : pin? = null;
+    protected use_ : string = "output";
+    protected extra_pins : list<_int64> = new list<_int64>();
+    /** makes the pin what this device wants (an output low, an input pulled up ...): each device sets it before ready() */
+    protected configure_ : ()()? = null;
+    /** what to do just before the pins are given back (stop a blink, PWM off) */
+    protected before_close_ : ()()? = null;
+
+    gpio_device(number: _int64, use: string) {
+        if(number < 0) { throw new illegal_argument_exception("a GPIO number is 0 or above, not " + number); }
+        number_ = number;
+        use_ = use;
+    }
+
+    def value() : decimal;
+    def set_value(value: decimal);
+    def is_active() : bool;
+
+    /** configure the pin the way this device wants it */
+    def configure_pin() {
+        with(configure_) as c { c(); }
+    }
+
+    /** the step before the pins are given back */
+    def before_close() {
+        with(before_close_) as b { b(); }
+    }
+
+    override def describe() : string { return kind_ + " on GPIO" + number_; }
+
+    /** the GPIO number */
+    def number() : _int64 { return number_; }
+
+    /** the pin, once the device is open */
+    def pin() : pin {
+        must_be_open();
+        return pin_!!;
+    }
+
+    override def open_pins() {
+        maker := circuit.pins();
+        maker.reserve(number_, describe());
+        taken := new list<_int64>();
+        try {
+            foreach(extra in extra_pins) { maker.reserve(extra, describe()); taken.add(extra); }
+            pin_ = maker.pin(number_);
+            configure_pin();
+        } catch(failure: throwable) {
+            maker.release(number_);
+            foreach(extra in taken) { maker.release(extra); }
+            pin_ = null;
+            opened_ = false;
+            throw failure;
+        }
+    }
+
+    override def close_pins() {
+        before_close();
+        with(pin_) as p { p.set_when_changed(null); }
+        maker := circuit.pins();
+        maker.release(number_);
+        foreach(extra in extra_pins) { maker.release(extra); }
+        pin_ = null;
+    }
+
+    override def pin_needs() : list<pin_need> {
+        needs := new list<pin_need>();
+        needs.add(new pin_need(number_, use_, describe()));
+        foreach(extra in extra_pins) { needs.add(new pin_need(extra, "output", describe())); }
+        return needs;
+    }
+}
+
+/**
+ * The events every input has (gpiozero's EventsMixin): a handler for becoming active and one for becoming
+ * inactive, waits for either with a time limit, and how long the device has been in its state. The device calls
+ * fire() whenever its state may have changed, with the time of the change.
+ */
+class device_events {
+    private when_activated_ : ()()? = null;
+    private when_deactivated_ : ()()? = null;
+    private active_gate : event = new event();
+    private inactive_gate : event = new event();
+    private last_active : _int64 = -1;           // -1: not known yet
+    private last_changed : decimal = 0;
+    /** called after when_activated (the hold machinery hangs here) */
+    on_activated : ()()? = null;
+    /** called after when_deactivated */
+    on_deactivated : ()()? = null;
+
+    device_events() {
+    }
+
+    /** forget the state: the next fire() sets the gates without calling anybody */
+    def reset(now: decimal) {
+        last_active = -1;
+        last_changed = now;
+        active_gate = new event();
+        inactive_gate = new event();
+    }
+
+    def when_activated(handler: ()()?) { when_activated_ = handler; }
+    def when_deactivated(handler: ()()?) { when_deactivated_ = handler; }
+    def has_handlers() : bool { return when_activated_ != null || when_deactivated_ != null; }
+
+    /** the state is `active` as of `now`: set the gates, and call the handlers when it changed */
+    def fire(now: decimal, active: bool) {
+        was : _int64 = last_active;
+        if(active) { last_active = 1; } else { last_active = 0; }
+        if(was < 0) {
+            if(active) { active_gate.fire(); } else { inactive_gate.fire(); }
+            return;
+        }
+        if((was == 1) == active) { return; }
+        last_changed = now;
+        if(active) {
+            inactive_gate = new event();
+            active_gate.fire();
+            with(when_activated_) as h { h(); }
+            with(on_activated) as h { h(); }
+        } else {
+            active_gate = new event();
+            inactive_gate.fire();
+            with(when_deactivated_) as h { h(); }
+            with(on_deactivated) as h { h(); }
+        }
+    }
+
+    /** wait until active, at most `timeout_seconds` (below 0: as long as it takes); true when it is */
+    def wait_for_active(timeout_seconds: decimal) : bool {
+        gate := active_gate;
+        if(timeout_seconds < 0) { gate.wait(); return true; }
+        return gate.wait_for(timeout_seconds * 1000);
+    }
+
+    /** wait until inactive */
+    def wait_for_inactive(timeout_seconds: decimal) : bool {
+        gate := inactive_gate;
+        if(timeout_seconds < 0) { gate.wait(); return true; }
+        return gate.wait_for(timeout_seconds * 1000);
+    }
+
+    /** seconds active so far, or null when not active */
+    def active_time(now: decimal) : decimal? {
+        if(last_active == 1) { return now - last_changed; }
+        return null;
+    }
+
+    /** seconds inactive so far, or null when active */
+    def inactive_time(now: decimal) : decimal? {
+        if(last_active == 0) { return now - last_changed; }
+        return null;
+    }
+
+    /** is the last known state active? */
+    def is_active() : bool { return last_active == 1; }
+}
+
+/** a device whose blinking can be stopped by one of its parts: an rgb_led or led_board tells its leds who runs the blink */
+interface blink_controller {
+    /** a part was given a value by hand: the blink of the whole stops */
+    def stop_blink();
+}

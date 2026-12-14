@@ -1,0 +1,252 @@
+mod circuit;
+
+import ( std.io, std.system )
+
+/**
+ * The board the program runs on: its model, which GPIO numbers sit on its header (and at which physical pin),
+ * which of them have hardware PWM, and which belong to a bus (I2C, SPI, UART) when that bus is switched on. The
+ * pin maps are gpiozero's (pins/data.py) for every Raspberry Pi; any other board is "generic": every line of its
+ * chip is allowed and nothing more is known.
+ *
+ *      here := board.detect();                       // reads /proc/device-tree/model and looks in /dev
+ *      println(here.model);                          // "Raspberry Pi 5 Model B Rev 1.0"
+ *      here.header_pin(17)                           // 11: GPIO17 is physical pin 11 of the 40-pin header
+ *      here.has_hardware_pwm(18)                     // true
+ *      here.bus_owner(2)                             // "I2C1 SDA" when I2C is enabled, "" when the pin is free
+ *
+ *      board.named("Raspberry Pi 4 Model B")         // the map of a board by its model text (the mock pins use it)
+ *      board.generic("my-board", 32)                 // a chip with 32 lines and no header map
+ *
+ * circuit.check() asks the board about every pin a circuit uses. The GPIO numbers are the SoC's (BCM numbering),
+ * as everywhere in this package.
+ */
+class board {
+    /** the model as the device tree names it, or the name given */
+    model : string;
+    /** how many GPIO lines the chip has (54 on a BCM2835/2837 and the RP1, 58 on a BCM2711) */
+    gpio_count : _int64;
+    /** is this a Raspberry Pi? (then the header map, the PWM pins and the bus pins are known) */
+    is_pi : bool = false;
+    /** the labels the board's GPIO chip may carry; empty for a board whose chip is not known */
+    chip_labels : list<string> = new list<string>();
+    /** is the I2C1 bus (GPIO 2, 3) switched on? */
+    i2c1_enabled : bool = false;
+    /** is SPI0 (GPIO 7 to 11) switched on? */
+    spi0_enabled : bool = false;
+    /** is SPI1 (GPIO 16 to 21) switched on? */
+    spi1_enabled : bool = false;
+    /** is the UART on GPIO 14 and 15 switched on? */
+    uart0_enabled : bool = false;
+    /** the path of the I2C1 bus when it is there, else "" */
+    i2c1_path : string = "";
+    /** the path of the header UART when it is there, else "" */
+    uart0_path : string = "";
+
+    private header : _int64[] = new _int64[0];       // by GPIO number: the physical pin, 0 when not on the header
+    private pwm_pins : _int64[] = new _int64[0];
+
+    private board(model: string, gpio_count: _int64) {
+        self->model = model;
+        self->gpio_count = gpio_count;
+    }
+
+    // ---- the maps (gpiozero pins/data.py: PLUS_J8 / PI4_J8 / PI5_J8, REV1_P1, REV2_P1)
+
+    /** GPIO number -> physical pin of the 40-pin J8 header (Pi B+, A+, Zero, 2, 3, 4, 5, 400, 500, the compute modules' IO boards) */
+    private static def j8() : _int64[] {
+        map := new _int64[58];
+        map[2] = 3;   map[3] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[27] = 13;
+        map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
+        map[7] = 26;  map[0] = 27;  map[1] = 28;  map[5] = 29;  map[6] = 31;  map[12] = 32; map[13] = 33; map[19] = 35;
+        map[16] = 36; map[26] = 37; map[20] = 38; map[21] = 40;
+        return map;
+    }
+
+    /** the 26-pin P1 header of the first Model B (revision 1: GPIO 0, 1 and 21 where later boards have 2, 3 and 27) */
+    private static def p1_rev1() : _int64[] {
+        map := new _int64[54];
+        map[0] = 3;   map[1] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[21] = 13;
+        map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
+        map[7] = 26;
+        return map;
+    }
+
+    /** the 26-pin P1 header of revision 2 boards (Model A and B, 2012-2013), with the P5 header's GPIO 28 to 31 */
+    private static def p1_rev2() : _int64[] {
+        map := new _int64[54];
+        map[2] = 3;   map[3] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[27] = 13;
+        map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
+        map[7] = 26;
+        map[28] = 103; map[29] = 104; map[30] = 105; map[31] = 106;        // P5 pins 3 to 6, written as 100 + pin
+        return map;
+    }
+
+    /** a 40-pin Raspberry Pi: `family` is "rp1" (Pi 5, 500, CM5), "bcm2711" (Pi 4, 400, CM4) or "bcm2835" (everything before) */
+    static def pi_40(model: string, family: string) : board {
+        count : _int64 = 54;
+        if(family == "bcm2711") { count = 58; }
+        made := new board(model, count);
+        made.is_pi = true;
+        made.header = j8();
+        made.pwm_pins = new _int64[] { 12, 13, 18, 19 };
+        if(family == "rp1") { made.chip_labels.add("pinctrl-rp1"); made.chip_labels.add("pinctrl-bcm2712"); }
+        else if(family == "bcm2711") { made.chip_labels.add("pinctrl-bcm2711"); }
+        else { made.chip_labels.add("pinctrl-bcm2835"); made.chip_labels.add("pinctrl-bcm2837"); }
+        return made;
+    }
+
+    /** the original 26-pin Raspberry Pi, revision 1 or 2 */
+    static def pi_26(model: string, revision: _int64) : board {
+        made := new board(model, 54);
+        made.is_pi = true;
+        if(revision == 1) { made.header = p1_rev1(); } else { made.header = p1_rev2(); }
+        made.pwm_pins = new _int64[] { 18 };
+        made.chip_labels.add("pinctrl-bcm2835");
+        return made;
+    }
+
+    /** a board this package has no map for: every line 0 to gpio_count - 1 is allowed, nothing is known about buses or PWM */
+    static def generic(model: string, gpio_count: _int64) : board {
+        return new board(model, gpio_count);
+    }
+
+    /**
+     * The board for a model text: a Raspberry Pi by the words in its model string ("Raspberry Pi 4 Model B Rev
+     * 1.4", "Raspberry Pi 5 Model B", "Raspberry Pi Zero 2 W", "Raspberry Pi Model B Rev 2", "Compute Module 4");
+     * anything else is generic with 64 lines.
+     */
+    static def named(model: string) : board {
+        text := model;
+        if(!io_strings.contains(text, "Raspberry Pi")) { return generic(model, 64); }
+        if(io_strings.contains(text, "Pi 5") || io_strings.contains(text, "Pi 500") || io_strings.contains(text, "Compute Module 5")) { return pi_40(model, "rp1"); }
+        if(io_strings.contains(text, "Pi 4") || io_strings.contains(text, "Pi 400") || io_strings.contains(text, "Compute Module 4")) { return pi_40(model, "bcm2711"); }
+        if(io_strings.contains(text, "Model B Rev 1") || io_strings.contains(text, "Model A Rev 1")) { return pi_26(model, 1); }
+        if((io_strings.contains(text, "Model B Rev 2") || io_strings.contains(text, "Model A Rev 2")) && !io_strings.contains(text, "Plus")) { return pi_26(model, 2); }
+        if(io_strings.contains(text, "Model B Rev") || io_strings.contains(text, "Model A Rev")) { return pi_26(model, 2); }
+        return pi_40(model, "bcm2835");
+    }
+
+    /** the board the program runs on: /proc/device-tree/model, and the buses that are switched on by the device files in /dev */
+    static def detect() : board {
+        model := io_strings.trim(libc.read_small_file("/proc/device-tree/model"));
+        found : board = generic("this machine (" + platform_info.platform_id() + ")", 64);
+        if(model.size() > 0) {
+            // the kernel ends the text with a 0 byte
+            clean := new string_builder();
+            for(i : _int64 = 0; i < model.size(); i++) { if(model.data[i] != 0) { clean.append(model.data[i]); } }
+            found = named(clean.build());
+        }
+        if(libc.is_linux()) {
+            if(libc.exists("/dev/i2c-1")) { found.i2c1_enabled = true; found.i2c1_path = "/dev/i2c-1"; }
+            found.spi0_enabled = libc.exists("/dev/spidev0.0") || libc.exists("/dev/spidev0.1");
+            found.spi1_enabled = libc.exists("/dev/spidev1.0") || libc.exists("/dev/spidev1.1") || libc.exists("/dev/spidev1.2");
+            if(found.is_pi) {
+                if(libc.exists("/dev/serial0")) { found.uart0_enabled = true; found.uart0_path = "/dev/serial0"; }
+                else if(libc.exists("/dev/ttyAMA0")) { found.uart0_enabled = true; found.uart0_path = "/dev/ttyAMA0"; }
+            }
+        }
+        return found;
+    }
+
+    // ---- questions
+
+    /** is `gpio` a line of the chip (and on a Pi, on the header)? */
+    def is_on_header(gpio: _int64) : bool {
+        if(gpio < 0 || gpio >= gpio_count) { return false; }
+        if(!is_pi) { return true; }
+        return header[gpio] != 0;
+    }
+
+    /** the physical pin of GPIO `gpio` on the header (J8 / P1), 0 when it is not on one; 100 + pin for the P5 header of a revision 2 board */
+    def header_pin(gpio: _int64) : _int64 {
+        if(gpio < 0 || gpio >= sizeof(header)) { return 0; }
+        return header[gpio];
+    }
+
+    /** does GPIO `gpio` have a pull-up resistor soldered on (GPIO 2 and 3 on every Pi, for I2C)? Then it cannot be pulled down. */
+    def has_fixed_pull_up(gpio: _int64) : bool {
+        return is_pi && (gpio == 2 || gpio == 3);
+    }
+
+    /** does GPIO `gpio` have a hardware PWM channel? */
+    def has_hardware_pwm(gpio: _int64) : bool {
+        foreach(p in pwm_pins) { if(p == gpio) { return true; } }
+        return false;
+    }
+
+    /** the GPIO numbers with hardware PWM */
+    def hardware_pwm_pins() : _int64[] { return pwm_pins; }
+
+    /** the bus and signal GPIO `gpio` carries when that bus is switched on ("I2C1 SDA", "SPI0 MOSI", "UART0 TXD"), "" when the pin is free for GPIO */
+    def bus_owner(gpio: _int64) : string {
+        if(!is_pi) { return ""; }
+        if(i2c1_enabled) {
+            if(gpio == 2) { return "I2C1 SDA"; }
+            if(gpio == 3) { return "I2C1 SCL"; }
+        }
+        if(spi0_enabled) {
+            if(gpio == 7) { return "SPI0 CE1"; }
+            if(gpio == 8) { return "SPI0 CE0"; }
+            if(gpio == 9) { return "SPI0 MISO"; }
+            if(gpio == 10) { return "SPI0 MOSI"; }
+            if(gpio == 11) { return "SPI0 SCLK"; }
+        }
+        if(spi1_enabled) {
+            if(gpio == 16) { return "SPI1 CE2"; }
+            if(gpio == 17) { return "SPI1 CE1"; }
+            if(gpio == 18) { return "SPI1 CE0"; }
+            if(gpio == 19) { return "SPI1 MISO"; }
+            if(gpio == 20) { return "SPI1 MOSI"; }
+            if(gpio == 21) { return "SPI1 SCLK"; }
+        }
+        if(uart0_enabled) {
+            if(gpio == 14) { return "UART0 TXD"; }
+            if(gpio == 15) { return "UART0 RXD"; }
+        }
+        return "";
+    }
+
+    /** the name of GPIO `gpio` as the board writes it ("GPIO17") */
+    def pin_name(gpio: _int64) : string { return "GPIO" + gpio; }
+
+    /** the GPIO number of a name: "GPIO17" / "17" (the SoC's number), "BOARD11" / "J8:11" (a physical pin); -1 when the name says nothing */
+    def gpio_of(name: string) : _int64 {
+        text := io_strings.to_upper(io_strings.trim(name));
+        if(io_strings.starts_with(text, "GPIO")) { text = io_strings.slice_from(text, 4); }
+        else if(io_strings.starts_with(text, "BOARD")) { return gpio_at_header(io_strings.slice_from(text, 5)); }
+        else if(io_strings.starts_with(text, "J8:")) { return gpio_at_header(io_strings.slice_from(text, 3)); }
+        else if(io_strings.starts_with(text, "P1:")) { return gpio_at_header(io_strings.slice_from(text, 3)); }
+        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as _int64; }
+        return -1;
+    }
+
+    private def gpio_at_header(number_text: string) : _int64 {
+        if(!io_strings.is_int(number_text)) { return -1; }
+        wanted : _int64 = io_strings.parse_number(number_text) as _int64;
+        for(gpio : _int64 = 0; gpio < sizeof(header); gpio++) {
+            if(header[gpio] == wanted) { return gpio; }
+        }
+        return -1;
+    }
+
+    /** a few lines about the board, for diagnose() */
+    def describe() : string {
+        words := new string_builder();
+        words.append(model);
+        if(is_pi) {
+            words.append(": " + gpio_count + " GPIO lines, header map known, hardware PWM on GPIO");
+            foreach(p in pwm_pins) { words.append(" " + p); }
+            words.append("\n  I2C1 " + on_off(i2c1_enabled) + ", SPI0 " + on_off(spi0_enabled) + ", SPI1 " + on_off(spi1_enabled) + ", UART0 " + on_off(uart0_enabled));
+        } else {
+            words.append(": no pin map (any line 0 to " + (gpio_count - 1) + " is allowed)");
+        }
+        return words.build();
+    }
+
+    private def on_off(flag: bool) : string {
+        if(flag) { return "on"; }
+        return "off";
+    }
+
+    override def to_string() : string? { return model; }
+}

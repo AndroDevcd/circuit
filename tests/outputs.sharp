@@ -1,0 +1,492 @@
+mod circuit_tests_outputs;
+
+import ( std.testing, std.io, std.math, circuit )
+
+/**
+ * circuit.outputs: gpiozero's tests/test_outputs.py as named rows on the mock pins: output devices, PWM outputs,
+ * blinking and fading with their timings, RGB LEDs, motors, servos, the tonal buzzer and tones.
+ */
+
+/** the values a mock pin went through, as "0,1,0" */
+def values_of(p: mock_pin) : string {
+    words := new list<string>();
+    foreach(v in p.values()) { words.add("" + v); }
+    return io_strings.join(words, ",");
+}
+
+/** "" when the pin went through `expected` (time, value pairs) within 50 ms and 0.01 of the value, else what differed */
+def times_differ(p: mock_pin, expected: decimal[]) : string {
+    states := p.states();
+    count : _int64 = sizeof(expected) / 2;
+    if(states.size() < count) { return "only " + states.size() + " states, " + count + " expected: " + values_of(p); }
+    for(i : _int64 = 0; i < count; i++) {
+        s := states.at(i);
+        if(abs(s.time - expected[2 * i]) > 0.05) { return "state " + i + " came after " + s.time + " s, not " + expected[2 * i]; }
+        if(abs(s.value - expected[2 * i + 1]) > 0.01) { return "state " + i + " is " + s.value + ", not " + expected[2 * i + 1]; }
+    }
+    return "";
+}
+
+/** the fade sequence of gpiozero for a 0.2 s fade in and out, as time, value pairs */
+def fade_expectation() : decimal[] {
+    return new decimal[] { 0, 0, 0.04, 0.2, 0.04, 0.4, 0.04, 0.6, 0.04, 0.8, 0.04, 1, 0.04, 0.8, 0.04, 0.6, 0.04, 0.4, 0.04, 0.2, 0.04, 0,
+        0.04, 0.2, 0.04, 0.4, 0.04, 0.6, 0.04, 0.8, 0.04, 1, 0.04, 0.8, 0.04, 0.6, 0.04, 0.4, 0.04, 0.2, 0.04, 0 };
+}
+
+tests "circuit.outputs" {
+    tests "digital" {
+        test "a new output is an output pin, off; a closed one is closed twice and refuses on()" {
+            pins := test_pins();
+            p := pins.mock(2);
+            out := new digital_output_device(2);
+            expect_true(p.function() == gpio_direction.output);
+            expect(p.state()).should_be(0);
+            expect(out.describe()).should_be("output on GPIO2");
+            out.close();
+            expect_true(out.is_closed());
+            out.close();
+            expect_throws<device_closed_exception>() { out.on(); };
+        }
+        test "on and off write the pin, active-low the other way round" {
+            pins := test_pins();
+            p := pins.mock(2);
+            out := new led(2);
+            out.on();
+            expect(p.state()).should_be(1);
+            out.off();
+            expect(p.state()).should_be(0);
+            out.close();
+            low := new led(2).active_low();
+            low.on();
+            expect(p.state()).should_be(0);
+            low.off();
+            expect(p.state()).should_be(1);
+            expect_true(low.is_active_high() == false);
+        }
+        test "a pin turned into an input behind the device's back refuses the write" {
+            pins := test_pins();
+            p := pins.mock(2);
+            out := new led(2);
+            p.set_function(input);
+            expect_throws<pin_exception>() { out.on(); };
+        }
+        test "value and toggle" {
+            pins := test_pins();
+            p := pins.mock(2);
+            out := new led(2);
+            expect(out.value()).should_be(0);
+            out.on();
+            expect(out.value()).should_be(1);
+            expect_true(out.is_lit());
+            out.set_value(0);
+            expect(out.value()).should_be(0);
+            out.toggle();
+            expect(out.value()).should_be(1);
+            expect(p.state()).should_be(1);
+            out.toggle();
+            expect(out.value()).should_be(0);
+        }
+        test "blink twice in the background returns at once, takes 0.4 s, and the pin shows the timings" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new led(4);
+            start : _int64 = nano_time().value;
+            running := out.blink(0.1, 0.1, 2);
+            expect_true(nano_time().value - start < 50000000);
+            running.join();
+            taken : decimal = (nano_time().value - start) / 1000000000.0;
+            expect_true(abs(taken - 0.4) < 0.1);
+            expect(times_differ(p, new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect_false(out.is_blinking());
+            out.close();
+        }
+        test "off() interrupts a blink while on and while off" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new led(4);
+            out.blink(1, 0.1);
+            thread.sleep(200);
+            out.off();
+            expect(values_of(p)).should_be("0,1,0");
+            p.clear_states();
+            out.blink(0.1, 1);
+            thread.sleep(200);
+            out.off();
+            expect(values_of(p)).should_be("0,1,0");
+            out.close();
+        }
+        test "a buzzer beeps and a relay switches, with their own names" {
+            pins := test_pins();
+            horn := new buzzer(5);
+            expect(horn.describe()).should_be("buzzer on GPIO5");
+            horn.beep(0.05, 0.05, 2).join();
+            expect(values_of(pins.mock(5))).should_be("0,1,0,1,0");
+            switch := new relay(6).active_low();
+            switch.on();
+            expect_true(switch.is_on());
+            expect(pins.mock(6).state()).should_be(0);
+            horn.close();
+            switch.close();
+        }
+    }
+
+    tests "pwm" {
+        test "a pin without PWM refuses a PWM device" {
+            pins := test_pins().no_pwm();
+            expect_throws<pin_exception>() { new pwm_output_device(2); };
+        }
+        test "states, value, frequency, and frequency 0 switches PWM off" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new pwm_output_device(4);
+            out.set_value(0.1);
+            out.set_value(0.2);
+            out.set_value(0.0);
+            expect(values_of(p)).should_be("0,0.1,0.2,0");
+            expect(out.frequency()).should_be(100);
+            out.set_value(0.1);
+            expect(out.value()).should_be_near(0.1, 0.0001);
+            expect_true(out.is_active());
+            out.frequency(0);
+            expect(out.value()).should_be(0);
+            expect_false(out.is_active());
+            expect(out.frequency()).should_be(0);
+        }
+        test "on, off and toggle on a PWM output; active-low reads the value the right way up" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new pwm_led(4);
+            out.on();
+            out.off();
+            expect(values_of(p)).should_be("0,1,0");
+            p.clear_states();
+            out.toggle();
+            out.set_value(0.5);
+            out.set_value(0.1);
+            out.toggle();
+            out.off();
+            expect(values_of(p)).should_be("0,1,0.5,0.1,0.9,0");
+            out.close();
+            low := new pwm_led(4).active_low();
+            low.set_value(0.1);
+            expect(low.value()).should_be_near(0.1, 0.0001);
+            expect(p.state()).should_be_near(0.9, 0.0001);
+        }
+        test "a value outside 0 to 1 is refused, a closed device refuses, an input pin refuses" {
+            pins := test_pins();
+            p := pins.mock(2);
+            out := new pwm_led(2);
+            expect_throws<illegal_argument_exception>() { out.set_value(2); };
+            p.set_function(input);
+            expect_throws<pin_exception>() { out.off(); };
+            out.close();
+            expect_throws<device_closed_exception>() { out.on(); };
+        }
+        test "a PWM blink has the digital timings; a fade and a pulse go in 25 steps a second" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new pwm_led(4);
+            out.blink(0.1, 0.1, 2).join();
+            expect(times_differ(p, new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            p.clear_states();
+            start : _int64 = nano_time().value;
+            out.blink(0, 0, 0.2, 0.2, 2).join();
+            taken : decimal = (nano_time().value - start) / 1000000000.0;
+            expect_true(abs(taken - 0.8) < 0.2);
+            expect(times_differ(p, fade_expectation())).should_be("");
+            p.clear_states();
+            out.pulse(0.2, 0.2, 2).join();
+            expect(times_differ(p, fade_expectation())).should_be("");
+            out.close();
+        }
+        test "off() interrupts a PWM blink" {
+            pins := test_pins();
+            p := pins.mock(4);
+            out := new pwm_led(4);
+            out.blink(1, 0.1);
+            thread.sleep(200);
+            out.off();
+            expect(values_of(p)).should_be("0,1,0");
+            out.close();
+        }
+    }
+
+    tests "rgb" {
+        test "a colour sets the three pins; without PWM only 0 and 1 are taken" {
+            pins := test_pins();
+            lamp := new rgb_led(1, 2, 3);
+            lamp.color(0.1, 0.2, 0);
+            expect(pins.mock(1).frequency()).should_be(100);
+            expect(pins.mock(1).state()).should_be_near(0.1, 0.0001);
+            expect(pins.mock(2).state()).should_be_near(0.2, 0.0001);
+            expect(pins.mock(3).state()).should_be(0);
+            expect_throws<illegal_argument_exception>() { lamp.color(0.1, 0.2, 1.2); };
+            lamp.close();
+            plain := rgb_led.digital(1, 2, 3);
+            plain.color(0, 1, 1);
+            expect(pins.mock(2).state()).should_be(1);
+            expect_throws<illegal_argument_exception>() { plain.color(0.5, 0, 0); };
+            expect_false(plain.is_pwm());
+            plain.close();
+        }
+        test "value, toggle, red / green / blue, on and off" {
+            pins := test_pins();
+            lamp := new rgb_led(1, 2, 3);
+            expect_false(lamp.is_active());
+            lamp.on();
+            expect_true(lamp.is_lit());
+            expect(lamp.value()).should_be(1);
+            lamp.color(0.5, 0.5, 0.5);
+            expect(lamp.color()[1]).should_be(0.5);
+            lamp.toggle();
+            expect(lamp.red()).should_be(0.5);
+            lamp.color(1, 0, 0);
+            lamp.toggle();
+            expect(lamp.red()).should_be(0);
+            expect(lamp.green()).should_be(1);
+            lamp.red(0.75).green(0).blue(0.25);
+            expect(lamp.red()).should_be(0.75);
+            expect(lamp.blue()).should_be(0.25);
+            expect(lamp.value()).should_be(0.75);
+            lamp.off();
+            expect_false(lamp.is_active());
+            lamp.close();
+            expect_true(lamp.is_closed());
+        }
+        test "blink and pulse run over all three pins; a fade is refused without PWM; an LED's on() stops the blink" {
+            pins := test_pins();
+            lamp := new rgb_led(4, 5, 6);
+            lamp.blink(0.1, 0.1, 2).join();
+            expect(times_differ(pins.mock(4), new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect(times_differ(pins.mock(6), new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            pins.mock(4).clear_states();
+            lamp.pulse(0.2, 0.2, 2).join();
+            expect(times_differ(pins.mock(4), fade_expectation())).should_be("");
+            lamp.blink(1, 0.1);
+            thread.sleep(100);
+            expect_true(lamp.is_blinking());
+            lamp.leds().at(0).on();
+            expect_false(lamp.is_blinking());
+            lamp.close();
+            plain := rgb_led.digital(4, 5, 6);
+            expect_throws<illegal_argument_exception>() { plain.blink(1, 1, 0.5, 0, 1); };
+            plain.close();
+        }
+    }
+
+    tests "motor" {
+        test "a motor's pins are PWM outputs, or plain ones with motor.digital" {
+            pins := test_pins();
+            wheel := new motor(1, 2);
+            expect_true(wheel.forward_device() is pwm_output_device);
+            expect(wheel.forward_device().number()).should_be(1);
+            expect(wheel.backward_device().number()).should_be(2);
+            wheel.close();
+            expect_true(wheel.is_closed());
+            plain := motor.digital(1, 2);
+            expect_true(plain.forward_device() is digital_output_device);
+            expect_false(plain.is_pwm());
+            plain.close();
+        }
+        test "value drives forward and backward at a speed; reverse and stop" {
+            pins := test_pins();
+            f := pins.mock(1);
+            b := pins.mock(2);
+            wheel := new motor(1, 2);
+            wheel.set_value(-1);
+            expect_true(wheel.is_active());
+            expect(wheel.value()).should_be(-1);
+            expect_true(b.state() == 1 && f.state() == 0);
+            wheel.set_value(1);
+            expect_true(b.state() == 0 && f.state() == 1);
+            wheel.set_value(0.5);
+            expect(wheel.value()).should_be(0.5);
+            expect_true(b.state() == 0 && f.state() == 0.5);
+            wheel.set_value(-0.5);
+            expect_true(b.state() == 0.5 && f.state() == 0);
+            wheel.reverse();
+            expect(wheel.value()).should_be(0.5);
+            wheel.stop();
+            expect_false(wheel.is_active());
+            expect(wheel.value()).should_be(0);
+            expect_throws<illegal_argument_exception>() { wheel.set_value(2); };
+            expect_throws<illegal_argument_exception>() { wheel.forward(1.5); };
+            wheel.close();
+            plain := motor.digital(1, 2);
+            expect_throws<illegal_argument_exception>() { plain.forward(0.5); };
+            plain.forward();
+            expect(f.state()).should_be(1);
+            plain.close();
+        }
+        test "an enable pin is switched on with the motor and off with it" {
+            pins := test_pins();
+            e := pins.mock(3);
+            wheel := new motor(1, 2, 3);
+            expect(e.state()).should_be(1);
+            expect_not_null(wheel.enable_device());
+            wheel.forward(0.5);
+            expect(pins.mock(1).state()).should_be(0.5);
+            wheel.close();
+            expect_true(pins.holder(3) == "");
+        }
+        test "a phase / enable motor: the phase pin is the direction, the enable pin the speed" {
+            pins := test_pins();
+            phase := pins.mock(1);
+            enable := pins.mock(2);
+            wheel := new phase_enable_motor(1, 2);
+            wheel.set_value(-1);
+            expect_true(phase.state() == 1 && enable.state() == 1);
+            expect(wheel.value()).should_be(-1);
+            wheel.set_value(0.5);
+            expect_true(phase.state() == 0 && enable.state() == 0.5);
+            wheel.reverse();
+            expect(wheel.value()).should_be(-0.5);
+            wheel.stop();
+            expect(enable.state()).should_be(0);
+            expect_throws<illegal_argument_exception>() { wheel.set_value(-2); };
+            wheel.close();
+            plain := phase_enable_motor.digital(1, 2);
+            expect_throws<illegal_argument_exception>() { plain.backward(0.5); };
+            plain.close();
+        }
+    }
+
+    tests "servo" {
+        test "a servo pulses at 50 Hz on a PWM pin, refuses a pin without PWM and bad widths" {
+            pins := test_pins();
+            arm := new servo(1);
+            expect(pins.mock(1).frequency()).should_be(50);
+            expect_throws<illegal_argument_exception>() { new servo(2, 2); };
+            expect_throws<illegal_argument_exception>() { arm.pulse_widths(0.03, 0.002); };
+            expect_throws<illegal_argument_exception>() { arm.pulse_widths(0.001, 0.03); };
+            arm.close();
+            expect_true(arm.is_closed());
+            plain := test_pins().no_pwm();
+            expect_throws<pin_exception>() { new servo(1); };
+        }
+        test "the pulse width follows the value between the minimum and maximum widths" {
+            pins := test_pins();
+            arm := new servo(2).pulse_widths(0.0005, 0.0025);
+            expect(arm.min_pulse_width()).should_be_near(0.0005, 0.000001);
+            expect(arm.max_pulse_width()).should_be_near(0.0025, 0.000001);
+            expect(arm.frame_width()).should_be_near(0.02, 0.000001);
+            expect(arm.pulse_width()!!).should_be_near(0.0015, 0.000001);
+            arm.set_value(-1);
+            expect(arm.pulse_width()!!).should_be_near(0.0005, 0.000001);
+            arm.set_value(1);
+            expect(arm.pulse_width()!!).should_be_near(0.0025, 0.000001);
+            arm.pulse_width(0.002);
+            expect(arm.pulse_width()!!).should_be_near(0.002, 0.000001);
+            arm.detach();
+            expect_true(arm.pulse_width() == null);
+        }
+        test "min, mid, max, a value, and detach, with the pin's duty cycle (0.05, 0.075, 0.1)" {
+            pins := test_pins();
+            p := pins.mock(1);
+            arm := new servo(1);
+            expect(arm.value()).should_be(0);
+            arm.min();
+            expect_true(arm.is_active());
+            expect(arm.value()).should_be(-1);
+            expect(p.state()).should_be_near(0.05, 0.0001);
+            arm.max();
+            expect(arm.value()).should_be(1);
+            expect(p.state()).should_be_near(0.1, 0.0001);
+            arm.mid();
+            expect(arm.value()).should_be(0);
+            expect(p.state()).should_be_near(0.075, 0.0001);
+            arm.set_value(0.5);
+            expect(arm.value()).should_be(0.5);
+            expect(p.state()).should_be_near(0.0875, 0.0001);
+            arm.detach();
+            expect_false(arm.is_active());
+            expect_true(arm.is_detached());
+            expect(p.frequency()).should_be(0);
+            arm.set_value(0);
+            expect(arm.value()).should_be(0);
+            expect_true(arm.is_active());
+            low := new servo(2, -1);
+            expect(low.value()).should_be(-1);
+            expect(pins.mock(2).state()).should_be_near(0.05, 0.0001);
+        }
+        test "an angular servo: default range, a measured range, a reversed range, and bad angles" {
+            pins := test_pins();
+            arm := new angular_servo(1);
+            expect(arm.angle()!!).should_be(0);
+            arm.max();
+            expect(arm.angle()!!).should_be(90);
+            expect(arm.value()).should_be_near(1, 0.0001);
+            arm.min();
+            expect(arm.angle()!!).should_be(-90);
+            arm.angle(45);
+            expect(arm.value()).should_be_near(0.5, 0.0001);
+            arm.detach();
+            expect_true(arm.angle() == null);
+            arm.close();
+            expect_throws<illegal_argument_exception>() { new angular_servo(1, -90, 90, -100); };
+            expect_throws<illegal_argument_exception>() { new angular_servo(1, 95, 90); };
+            measured := new angular_servo(1, 0, 90, 15);
+            expect(measured.min_angle()).should_be(0);
+            expect(measured.max_angle()).should_be(90);
+            expect(measured.angle()!!).should_be_near(15, 0.0001);
+            expect(measured.value()).should_be_near(0 - 2.0 / 3, 0.0001);
+            measured.angle(0);
+            expect(measured.value()).should_be_near(-1, 0.0001);
+            measured.angle(90);
+            expect(measured.value()).should_be_near(1, 0.0001);
+            expect_throws<illegal_argument_exception>() { measured.angle(91); };
+            measured.close();
+            reversed := new angular_servo(1, 45, -45);
+            expect(reversed.angle()!!).should_be_near(0, 0.0001);
+            reversed.angle(-45);
+            expect(reversed.value()).should_be_near(1, 0.0001);
+            reversed.angle(-15);
+            expect(reversed.value()).should_be_near(1.0 / 3, 0.0001);
+            expect_throws<illegal_argument_exception>() { reversed.angle(90); };
+        }
+    }
+
+    tests "tones" {
+        test "tones from names, MIDI numbers and frequencies agree" {
+            expect(tone.of("A4").frequency()).should_be_near(440, 0.001);
+            expect(tone.of_midi(69).frequency()).should_be_near(440, 0.001);
+            expect(tone.of("A3").frequency()).should_be_near(220, 0.001);
+            expect(tone.of("C4").midi()).should_be(60);
+            expect(tone.of("C#4").midi()).should_be(61);
+            expect(tone.of("Db4").midi()).should_be(61);
+            expect(tone.of_frequency(440).note()).should_be("A4");
+            expect(tone.of_midi(60).note()).should_be("C4");
+            expect(tone.of("A4").up().note()).should_be("A#4");
+            expect(tone.of("A4").down().note()).should_be("G#4");
+            expect_throws<illegal_argument_exception>() { tone.of("H4"); };
+            expect_throws<illegal_argument_exception>() { tone.of("A"); };
+            expect_throws<illegal_argument_exception>() { tone.of_midi(128); };
+            expect_throws<illegal_argument_exception>() { tone.of_frequency(0); };
+        }
+        test "a tonal buzzer plays within its octaves at half duty and is silent at value 0" {
+            pins := test_pins();
+            p := pins.mock(2);
+            bell := new tonal_buzzer(2);
+            expect_false(bell.is_active());
+            expect(p.frequency()).should_be(0);
+            expect(bell.min_tone().note()).should_be("A3");
+            expect(bell.max_tone().note()).should_be("A5");
+            bell.play("A4");
+            expect(p.frequency()).should_be_near(440, 0.001);
+            expect(p.state()).should_be(0.5);
+            expect(bell.value()).should_be_near(0, 0.0001);
+            bell.play(tone.of("A5"));
+            expect(bell.value()).should_be_near(1, 0.0001);
+            bell.set_value(-1);
+            expect(bell.tone()!!.note()).should_be("A3");
+            expect_throws<illegal_argument_exception>() { bell.play("A6"); };
+            expect_throws<illegal_argument_exception>() { bell.set_value(-2); };
+            bell.stop();
+            expect_false(bell.is_active());
+            expect(p.frequency()).should_be(0);
+            expect_null(bell.tone());
+            expect_throws<illegal_argument_exception>() { bell.octaves(0); };
+            bell.close();
+        }
+    }
+}

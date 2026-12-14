@@ -1,0 +1,117 @@
+mod circuit_tests_abi;
+
+import ( std.testing, std.io, std.c, circuit )
+
+/**
+ * circuit.abi: the kernel's struct sizes, member offsets and ioctl numbers as this package writes them, checked
+ * against the _IOC formula and against the sizes read off the real headers with a C compiler (probe/abi.c on
+ * x86-64 Linux; the GPIO, SPI and termios structs have the same layout on ARM and ARM64). The byte helpers that
+ * fill a struct are checked both ways.
+ */
+
+/** one ioctl number to check: its name, the number the package writes, and the _IOC parts it is made of */
+class ioctl_row {
+    name : string; written : _int64; direction : _int64; type : _int64; number : _int64; size : _int64;
+    ioctl_row(name: string, written: _int64, direction: _int64, type: _int64, number: _int64, size: _int64) {
+        self->name = name; self->written = written; self->direction = direction; self->type = type; self->number = number; self->size = size;
+    }
+}
+
+def ioctl_rows() : list<ioctl_row> {
+    rows := new list<ioctl_row>();
+    rows.add(new ioctl_row("GPIO_GET_CHIPINFO_IOCTL", kernel_abi.GPIO_GET_CHIPINFO_IOCTL, 2, 0xB4, 0x01, 68));
+    rows.add(new ioctl_row("GPIO_V2_GET_LINEINFO_IOCTL", kernel_abi.GPIO_V2_GET_LINEINFO_IOCTL, 3, 0xB4, 0x05, 256));
+    rows.add(new ioctl_row("GPIO_V2_GET_LINE_IOCTL", kernel_abi.GPIO_V2_GET_LINE_IOCTL, 3, 0xB4, 0x07, 592));
+    rows.add(new ioctl_row("GPIO_V2_LINE_SET_CONFIG_IOCTL", kernel_abi.GPIO_V2_LINE_SET_CONFIG_IOCTL, 3, 0xB4, 0x0D, 272));
+    rows.add(new ioctl_row("GPIO_V2_LINE_GET_VALUES_IOCTL", kernel_abi.GPIO_V2_LINE_GET_VALUES_IOCTL, 3, 0xB4, 0x0E, 16));
+    rows.add(new ioctl_row("GPIO_V2_LINE_SET_VALUES_IOCTL", kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL, 3, 0xB4, 0x0F, 16));
+    rows.add(new ioctl_row("SPI_IOC_RD_MODE", kernel_abi.SPI_IOC_RD_MODE, 2, 0x6B, 1, 1));
+    rows.add(new ioctl_row("SPI_IOC_WR_MODE", kernel_abi.SPI_IOC_WR_MODE, 1, 0x6B, 1, 1));
+    rows.add(new ioctl_row("SPI_IOC_RD_BITS_PER_WORD", kernel_abi.SPI_IOC_RD_BITS_PER_WORD, 2, 0x6B, 3, 1));
+    rows.add(new ioctl_row("SPI_IOC_WR_BITS_PER_WORD", kernel_abi.SPI_IOC_WR_BITS_PER_WORD, 1, 0x6B, 3, 1));
+    rows.add(new ioctl_row("SPI_IOC_RD_MAX_SPEED_HZ", kernel_abi.SPI_IOC_RD_MAX_SPEED_HZ, 2, 0x6B, 4, 4));
+    rows.add(new ioctl_row("SPI_IOC_WR_MAX_SPEED_HZ", kernel_abi.SPI_IOC_WR_MAX_SPEED_HZ, 1, 0x6B, 4, 4));
+    rows.add(new ioctl_row("SPI_IOC_RD_MODE32", kernel_abi.SPI_IOC_RD_MODE32, 2, 0x6B, 5, 4));
+    rows.add(new ioctl_row("SPI_IOC_WR_MODE32", kernel_abi.SPI_IOC_WR_MODE32, 1, 0x6B, 5, 4));
+    rows.add(new ioctl_row("SPI_IOC_MESSAGE(1)", kernel_abi.spi_ioc_message(1), 1, 0x6B, 0, 32));
+    rows.add(new ioctl_row("SPI_IOC_MESSAGE(2)", kernel_abi.spi_ioc_message(2), 1, 0x6B, 0, 64));
+    return rows;
+}
+
+tests "circuit.abi" {
+    test "every ioctl number is the _IOC formula of its parts" {
+        wrong := new list<string>();
+        foreach(row in ioctl_rows()) {
+            computed : _int64 = kernel_abi.ioc(row.direction, row.type, row.number, row.size);
+            if(computed != row.written) { wrong.add(row.name + ": written " + row.written + ", formula " + computed); }
+        }
+        expect(io_strings.join(wrong, "; ")).should_be("");
+    }
+    test "the numbers a C compiler printed for the headers" {
+        // from probe/abi.c on Linux x86-64 (the numbers the kernel's own headers give)
+        expect(kernel_abi.GPIO_GET_CHIPINFO_IOCTL).should_be(2151986177);
+        expect(kernel_abi.GPIO_V2_GET_LINE_IOCTL).should_be(3260068871);
+        expect(kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL).should_be(3222320143);
+        expect(kernel_abi.spi_ioc_message(1)).should_be(1075866368);
+        expect(kernel_abi.SPI_IOC_WR_MAX_SPEED_HZ).should_be(1074031364);
+        expect(kernel_abi.I2C_RDWR).should_be(1799);
+        expect(kernel_abi.TIOCINQ).should_be(21531);
+    }
+    test "struct sizes are what the kernel has" {
+        // sizeof as the headers give them: gpiochip_info 68, line_values 16, line_config 272, line_request 592,
+        // line_info 256, line_event 48, spi_ioc_transfer 32, termios 60, pollfd 8
+        expect(kernel_abi.GPIOCHIP_INFO_SIZE).should_be(2 * 32 + 4);
+        expect(kernel_abi.GPIO_V2_LINE_VALUES_SIZE).should_be(16);
+        expect(kernel_abi.GPIO_V2_LINE_CONFIG_SIZE).should_be(8 + 4 + 20 + 10 * 24);
+        expect(kernel_abi.GPIO_V2_LINE_REQUEST_SIZE).should_be(64 * 4 + 32 + 272 + 4 + 4 + 20 + 4);
+        expect(kernel_abi.GPIO_V2_LINE_REQUEST_FD).should_be(592 - 4);
+        expect(kernel_abi.GPIO_V2_LINE_INFO_SIZE).should_be(32 + 32 + 4 + 4 + 8 + 10 * 16 + 16);
+        expect(kernel_abi.GPIO_V2_LINE_EVENT_SIZE).should_be(8 + 4 * 4 + 6 * 4);
+        expect(kernel_abi.SPI_IOC_TRANSFER_SIZE).should_be(8 + 8 + 4 + 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
+        expect(kernel_abi.TERMIOS_SIZE).should_be(4 * 4 + 1 + 32 + 3 + 4 + 4);
+        expect(kernel_abi.TERMIOS_CC + kernel_abi.NCCS).should_be(49);
+        expect(kernel_abi.i2c_msg_size(8)).should_be(16);
+        expect(kernel_abi.i2c_msg_size(4)).should_be(12);
+        expect(kernel_abi.i2c_rdwr_size(8)).should_be(16);
+        expect(kernel_abi.i2c_rdwr_size(4)).should_be(8);
+        expect(kernel_abi.POLLFD_SIZE).should_be(8);
+    }
+    test "members are written little-endian and read back" {
+        bytes := new _int8[32];
+        kernel_abi.put_u16(bytes, 0, 0xBEEF);
+        kernel_abi.put_u32(bytes, 2, 0x12345678);
+        kernel_abi.put_u64(bytes, 8, 1099511627776 + 5);
+        kernel_abi.put_pointer(bytes, 16, 0x7F00FF, 8);
+        expect(bytes[0] & 0xFF).should_be(0xEF);
+        expect(bytes[1] & 0xFF).should_be(0xBE);
+        expect(bytes[2] & 0xFF).should_be(0x78);
+        expect(bytes[5] & 0xFF).should_be(0x12);
+        expect(kernel_abi.u16_at(bytes, 0)).should_be(0xBEEF);
+        expect(kernel_abi.u32_at(bytes, 2)).should_be(0x12345678);
+        expect(kernel_abi.u64_at(bytes, 8)).should_be(1099511627781);
+        expect(kernel_abi.u64_at(bytes, 16)).should_be(0x7F00FF);
+        kernel_abi.put_u32(bytes, 24, 4294967295);
+        expect(kernel_abi.u32_at(bytes, 24)).should_be(4294967295);
+        expect(kernel_abi.s32_at(bytes, 24)).should_be(-1);
+    }
+    test "a fixed text member is cut and ended with 0" {
+        bytes := new _int8[40];
+        kernel_abi.put_text(bytes, 4, "pinctrl-rp1", 32);
+        expect(kernel_abi.text_at(bytes, 4, 32)).should_be("pinctrl-rp1");
+        expect(bytes[4 + 11]).should_be(0);
+        kernel_abi.put_text(bytes, 0, "a-consumer-name-that-is-far-too-long-for-the-member", 32);
+        expect(kernel_abi.text_at(bytes, 0, 32).size()).should_be(31);
+        kernel_abi.clear(bytes);
+        expect(kernel_abi.text_at(bytes, 0, 32)).should_be("");
+    }
+    test "baud rates and their B-constants both ways" {
+        expect(kernel_abi.baud_code(9600)).should_be(13);
+        expect(kernel_abi.baud_code(115200)).should_be(4098);
+        expect(kernel_abi.baud_code(4000000)).should_be(4111);
+        expect(kernel_abi.baud_code(12345)).should_be(-1);
+        expect(kernel_abi.baud_rate(13)).should_be(9600);
+        expect(kernel_abi.baud_rate(4098)).should_be(115200);
+        expect(kernel_abi.baud_rate(99)).should_be(-1);
+        expect(sizeof(kernel_abi.BAUD_RATES)).should_be(sizeof(kernel_abi.BAUD_CODES));
+    }
+}

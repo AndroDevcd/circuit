@@ -1,0 +1,4 @@
+mod circuit_tests;
+
+/** the tests of the package: circuit.abi, circuit.pins, circuit.outputs, circuit.inputs, circuit.boards, circuit.rig */
+tests "circuit" { }

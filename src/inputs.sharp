@@ -1,0 +1,872 @@
+mod circuit;
+
+import ( std.io, std.io.coroutines, std.sync, std.system, std.time, std.math )
+
+/**
+ * Something read through one GPIO pin (gpiozero's InputDevice): the words every input shares. A pull-up means the
+ * pin reads high until something pulls it low, and the device is active (pressed) when the pin is low; a pull-down
+ * the other way round. A pin with no pull of its own (an external resistor) says which level is active with
+ * floating_active_high() / floating_active_low().
+ *
+ *      sense := new digital_input_device(4);     // pulled down: active when high
+ *      sense.pull_up();                           // pulled up: active when low
+ *      sense.is_active()
+ *
+ * digital_input_device adds events; button, line_sensor, motion_sensor, light_sensor and distance_sensor are the
+ * named ones; plain_input is the bare pin for a device of your own.
+ */
+class input_device base gpio_device {
+    protected pull_ : pin_pull = pin_pull.down;
+    protected active_state_ : bool = true;      // the pin level that counts as active
+
+    /** an input pulled down, unless the board has a pull-up soldered to the pin (GPIO 2 and 3 on a Pi): then up */
+    protected input_device(number: _int64) -> base(number, "input") {
+        if(circuit.board().has_fixed_pull_up(number)) {
+            pull_ = pin_pull.up;
+            active_state_ = false;
+        }
+    }
+
+    /** pull the pin up: active when low (a button to ground) */
+    def pull_up() : self {
+        pull_ = pin_pull.up;
+        active_state_ = false;
+        if(is_open()) { pin_!!.set_pull(pull_); }
+        return self;
+    }
+
+    /** pull the pin down: active when high (the default) */
+    def pull_down() : self {
+        pull_ = pin_pull.down;
+        active_state_ = true;
+        if(is_open()) { pin_!!.set_pull(pull_); }
+        return self;
+    }
+
+    /** no pull of the Pi's own (an external resistor): active when the pin is high */
+    def floating_active_high() : self {
+        pull_ = pin_pull.floating;
+        active_state_ = true;
+        if(is_open()) { pin_!!.set_pull(pull_); }
+        return self;
+    }
+
+    /** no pull of the Pi's own: active when the pin is low */
+    def floating_active_low() : self {
+        pull_ = pin_pull.floating;
+        active_state_ = false;
+        if(is_open()) { pin_!!.set_pull(pull_); }
+        return self;
+    }
+
+    /** is the pin pulled up? */
+    def is_pull_up() : bool { return pull_ == pin_pull.up; }
+
+    /** the pull in use */
+    def pull() : pin_pull { return pull_; }
+
+    /** the pin's level as a value: 1 for the active level */
+    def state_to_value(state: decimal) : decimal {
+        if(active_state_) { return state; }
+        return 1 - state;
+    }
+
+    /** 1 when active, 0 when not */
+    override def value() : decimal {
+        must_be_open();
+        return state_to_value(pin_!!.state());
+    }
+
+    override def set_value(value: decimal) {
+        throw new invalid_operation_exception(describe() + " is an input: its value cannot be set");
+    }
+
+    override def is_active() : bool { return value() != 0; }
+}
+
+/** the bare input pin, for a device of your own: pull, value, nothing more (gpiozero's InputDevice) */
+class plain_input base input_device {
+    /** an input on GPIO `number`, pulled down */
+    plain_input(number: _int64) -> base(number) {
+        kind_ = "input";
+        configure_ = { -> pin_!!.input_with_pull(pull_); };
+        ready();
+    }
+
+    /** for rotary_encoder: an input that waits for the encoder to open it */
+    protected plain_input(number: _int64, deferred: bool) -> base(number) {
+        kind_ = "input";
+        configure_ = { -> pin_!!.input_with_pull(pull_); };
+    }
+}
+
+/**
+ * An input with events (gpiozero's DigitalInputDevice): handlers for becoming active and inactive, waits for
+ * either, how long it has been in its state, and a bounce time against switch chatter. The handlers run on the
+ * pin's event fiber.
+ *
+ *      sense := new digital_input_device(4);
+ *      sense.when_activated { println("on"); };
+ *      sense.wait_for_active(5.0);               // true when it happened within five seconds
+ *      sense.active_time()                       // seconds, or null when inactive
+ */
+class digital_input_device base input_device {
+    protected events : device_events = new device_events();
+    protected bounce_ : decimal = 0;
+
+    /** an input on GPIO `number`, pulled down, with events */
+    digital_input_device(number: _int64) -> base(number) {
+        kind_ = "digital input";
+        configure_ = { -> configure_events(); };
+        ready();
+    }
+
+    /** for button: `kind` names it, and the constructor below calls ready() */
+    protected digital_input_device(number: _int64, kind: string) -> base(number) {
+        kind_ = kind;
+        configure_ = { -> configure_events(); };
+    }
+
+    private def configure_events() {
+        p := pin_!!;
+        p.input_with_pull(pull_);
+        p.set_bounce(bounce_);
+        p.set_edges(both);
+        events.reset(ticks());
+        p.set_when_changed({ moment: decimal, state: decimal -> events.fire(moment, state_to_value(state) != 0); });
+        events.fire(ticks(), is_active());
+    }
+
+    /** ignore changes within `seconds` of the one before (0: none) */
+    def bounce_time(seconds: decimal) : self {
+        if(seconds < 0) { throw new illegal_argument_exception("a bounce time is 0 or more seconds, not " + seconds); }
+        bounce_ = seconds;
+        if(is_open()) { pin_!!.set_bounce(seconds); }
+        return self;
+    }
+
+    /** bounce time with a std.time duration */
+    def bounce_time(time: duration) : self { return bounce_time(time.to_millis() / 1000.0); }
+
+    /** the bounce time in seconds */
+    def bounce_time() : decimal { return bounce_; }
+
+    /** run `handler` when the device becomes active; null to stop */
+    def when_activated(handler: ()()?) : self { events.when_activated(handler); return self; }
+
+    /** run `handler` when the device becomes inactive; null to stop */
+    def when_deactivated(handler: ()()?) : self { events.when_deactivated(handler); return self; }
+
+    /** wait until active, at most `timeout_seconds`; true when it is */
+    def wait_for_active(timeout_seconds: decimal) : bool { must_be_open(); return events.wait_for_active(timeout_seconds); }
+
+    /** wait until active, as long as it takes */
+    def wait_for_active() { must_be_open(); events.wait_for_active(-1); }
+
+    /** wait until inactive, at most `timeout_seconds`; true when it is */
+    def wait_for_inactive(timeout_seconds: decimal) : bool { must_be_open(); return events.wait_for_inactive(timeout_seconds); }
+
+    /** wait until inactive, as long as it takes */
+    def wait_for_inactive() { must_be_open(); events.wait_for_inactive(-1); }
+
+    /** seconds active so far, or null when inactive */
+    def active_time() : decimal? { return events.active_time(ticks()); }
+
+    /** seconds inactive so far, or null when active */
+    def inactive_time() : decimal? { return events.inactive_time(ticks()); }
+}
+
+/**
+ * A push button (gpiozero's Button): pulled up by default (wire it from the pin to ground), events for press and
+ * release, and when_held after hold_time() seconds (1 by default).
+ *
+ *      press := new button(2);
+ *      press.when_pressed { light.on(); };
+ *      press.when_released { light.off(); };
+ *      press.wait_for_press();
+ *      press.hold_time(2).when_held { println("held for two seconds"); };
+ *      press.hold_repeat().when_held { ... };    // again every hold_time while held
+ *      press.is_pressed()
+ */
+class button base digital_input_device {
+    private hold_time_ : decimal = 1;
+    private hold_repeat_ : bool = false;
+    private when_held_ : ()()? = null;
+    private held_from : decimal? = null;
+    private hold_job : job? = null;
+
+    /** a button on GPIO `number`, pulled up */
+    button(number: _int64) -> base(number, "button") {
+        pull_ = pin_pull.up;
+        active_state_ = false;
+        events.on_activated = { -> start_hold(); };
+        events.on_deactivated = { -> stop_hold(); };
+        ready();
+    }
+
+    private def start_hold() {
+        stop_hold();
+        wait : decimal = hold_time_;
+        repeat : bool = hold_repeat_;
+        hold_job = launch({ ->
+            delay(wait * 1000);
+            while(is_open() && events.is_active()) {
+                if(held_from == null) { held_from = ticks(); }
+                with(when_held_) as h { h(); }
+                if(!repeat) { break; }
+                delay(wait * 1000);
+            }
+        });
+    }
+
+    private def stop_hold() {
+        held_from = null;
+        with(hold_job) as running { running.cancel(); }
+        hold_job = null;
+    }
+
+    /** seconds the button must stay pressed before when_held fires (1 by default) */
+    def hold_time(seconds: decimal) : self {
+        if(seconds < 0) { throw new illegal_argument_exception("hold_time is 0 or more seconds, not " + seconds); }
+        hold_time_ = seconds;
+        return self;
+    }
+
+    /** hold time with a std.time duration */
+    def hold_time(time: duration) : self { return hold_time(time.to_millis() / 1000.0); }
+
+    /** the hold time in seconds */
+    def hold_time() : decimal { return hold_time_; }
+
+    /** fire when_held again every hold_time while the button stays pressed */
+    def hold_repeat() : self { hold_repeat_ = true; return self; }
+
+    /** fire when_held once per press (the default) */
+    def no_hold_repeat() : self { hold_repeat_ = false; return self; }
+
+    /** does when_held repeat? */
+    def is_hold_repeat() : bool { return hold_repeat_; }
+
+    /** run `handler` when the button has been pressed for hold_time; null to stop */
+    def when_held(handler: ()()?) : self { when_held_ = handler; return self; }
+
+    /** has the button been held for hold_time? */
+    def is_held() : bool { return held_from != null; }
+
+    /** seconds since when_held first fired for this press, or null */
+    def held_time() : decimal? {
+        with(held_from) as since { return ticks() - since; }
+        return null;
+    }
+
+    /** is it pressed? */
+    def is_pressed() : bool { return is_active(); }
+
+    /** seconds pressed so far, or null */
+    def pressed_time() : decimal? { return active_time(); }
+
+    /** run `handler` on a press */
+    def when_pressed(handler: ()()?) : self { return when_activated(handler); }
+
+    /** run `handler` on a release */
+    def when_released(handler: ()()?) : self { return when_deactivated(handler); }
+
+    /** wait for a press, at most `timeout_seconds` */
+    def wait_for_press(timeout_seconds: decimal) : bool { return wait_for_active(timeout_seconds); }
+
+    /** wait for a press */
+    def wait_for_press() { wait_for_active(); }
+
+    /** wait for a release, at most `timeout_seconds` */
+    def wait_for_release(timeout_seconds: decimal) : bool { return wait_for_inactive(timeout_seconds); }
+
+    /** wait for a release */
+    def wait_for_release() { wait_for_inactive(); }
+}
+
+/** how a smoothed input averages its queue: the median (odd readings dropped) or the mean */
+enum averaging { median, mean }
+
+/**
+ * An input whose value is the average of a queue of readings taken by a fiber (gpiozero's SmoothedInputDevice):
+ * for sensors that are analog in spirit (a light sensor timing a capacitor) or twitchy (a motion sensor). Active
+ * when the average is above threshold(). The subclasses say how one reading is taken (sample()) and how the pin is
+ * set up (configure_pin, ending with start_sampling()).
+ */
+class smoothed_input_device base input_device {
+    protected events : device_events = new device_events();
+    protected queue : list<decimal> = new list<decimal>();
+    protected queue_len_ : _int64 = 5;
+    protected sample_wait_ : decimal = 0;
+    protected threshold_ : decimal = 0.5;
+    protected partial_ : bool = false;
+    protected averaging_ : averaging = averaging.median;
+    protected full : event = new event();
+    protected sampler : job? = null;
+    protected guard : string = "queue";
+
+    /** takes one reading, 0 to 1 (a negative number: no reading this time); each sensor sets it before ready() */
+    protected sampler_ : ()(decimal)? = null;
+
+    protected smoothed_input_device(number: _int64, queue_len: _int64, sample_wait: decimal, limit: decimal, how: averaging) -> base(number) {
+        if(queue_len < 1) { throw new illegal_argument_exception("queue_len is 1 or more, not " + queue_len); }
+        if(sample_wait < 0) { throw new illegal_argument_exception("sample_wait is 0 or more seconds, not " + sample_wait); }
+        queue_len_ = queue_len;
+        sample_wait_ = sample_wait;
+        averaging_ = how;
+        threshold(limit);
+        before_close_ = { ->
+            with(sampler) as running { running.cancel(); }
+            sampler = null;
+        };
+    }
+
+    /** one reading, 0 to 1; a negative number means "no reading this time" */
+    def sample() : decimal {
+        with(sampler_) as s { return s(); }
+        return -1;
+    }
+
+    /** start the fiber that fills the queue (each sensor's configuration ends with it) */
+    protected def start_sampling() {
+        events.reset(ticks());
+        full = new event();
+        queue.clear();
+        sampler = launch_on(dispatchers.io(), { ->
+            while(is_open()) {
+                reading : decimal = sample();
+                if(reading >= 0) {
+                    lock(guard) {
+                        queue.add(reading);
+                        while(queue.size() > queue_len_) { queue.remove_at(0); }
+                        if(queue.size() >= queue_len_) { full.fire(); }
+                    }
+                    events.fire(ticks(), average() > threshold_);
+                }
+                if(sample_wait_ > 0) { delay(sample_wait_ * 1000); } else { delay(0); }
+            }
+        });
+    }
+
+    private def average() : decimal {
+        lock(guard) {
+            if(queue.size() == 0) { return 0; }
+            if(averaging_ == averaging.mean) {
+                sum : decimal = 0;
+                foreach(v in queue) { sum += v; }
+                return sum / queue.size();
+            }
+            sorted := new list<decimal>();
+            foreach(v in queue) { sorted.add(v); }
+            sorted.sort({ a: decimal, b: decimal -> return a - b; });
+            n : _int64 = sorted.size();
+            if(n - (n / 2) * 2 == 1) { return sorted.at(n / 2); }
+            return (sorted.at(n / 2 - 1) + sorted.at(n / 2)) / 2;
+        }
+    }
+
+    /** the average of the queue (waits for the queue to fill first, unless partial()) */
+    override def value() : decimal {
+        must_be_open();
+        if(!partial_) { full.wait(); }
+        return average();
+    }
+
+    override def is_active() : bool { return value() > threshold_; }
+
+    /** the value above which the device is active (0.5 by default) */
+    def threshold() : decimal { return threshold_; }
+
+    /** set the threshold, above 0 and below 1 */
+    def threshold(limit: decimal) : self {
+        if(limit <= 0 || limit >= 1) { throw new illegal_argument_exception("the threshold is between 0 and 1 exclusive, not " + limit); }
+        threshold_ = limit;
+        return self;
+    }
+
+    /** how many readings are averaged */
+    def queue_len() : _int64 { return queue_len_; }
+
+    /** answer value() at once, from the readings so far, instead of waiting for the queue to fill */
+    def partial() : self { partial_ = true; return self; }
+
+    /** does value() answer before the queue is full? */
+    def is_partial() : bool { return partial_; }
+
+    /** run `handler` when the average rises above the threshold */
+    def when_activated(handler: ()()?) : self { events.when_activated(handler); return self; }
+
+    /** run `handler` when it falls below */
+    def when_deactivated(handler: ()()?) : self { events.when_deactivated(handler); return self; }
+
+    /** wait until active, at most `timeout_seconds` */
+    def wait_for_active(timeout_seconds: decimal) : bool { must_be_open(); return events.wait_for_active(timeout_seconds); }
+
+    /** wait until inactive, at most `timeout_seconds` */
+    def wait_for_inactive(timeout_seconds: decimal) : bool { must_be_open(); return events.wait_for_inactive(timeout_seconds); }
+}
+
+/**
+ * A line follower sensor (gpiozero's LineSensor): its output goes low over the line, so line_detected() is true
+ * when the smoothed value is low.
+ *
+ *      track := new line_sensor(4);
+ *      track.when_line { ... };  track.when_no_line { ... };
+ *      track.wait_for_line(5.0)
+ */
+class line_sensor base smoothed_input_device {
+    /** a line sensor on GPIO `number` (five readings at 100 a second) */
+    line_sensor(number: _int64) -> base(number, 5, 0.01, 0.5, averaging.median) {
+        kind_ = "line sensor";
+        sampler_ = { -> (decimal) return state_to_value(pin_!!.state()); };
+        configure_ = { -> pin_!!.input_with_pull(pull_); start_sampling(); };
+        ready();
+    }
+
+    /** is the sensor over the line? */
+    def line_detected() : bool { return !is_active(); }
+    /** run `handler` when the line is found */
+    def when_line(handler: ()()?) : self { return when_deactivated(handler); }
+    /** run `handler` when the line is lost */
+    def when_no_line(handler: ()()?) : self { return when_activated(handler); }
+    /** wait for the line */
+    def wait_for_line(timeout_seconds: decimal) : bool { return wait_for_inactive(timeout_seconds); }
+    /** wait for no line */
+    def wait_for_no_line(timeout_seconds: decimal) : bool { return wait_for_active(timeout_seconds); }
+}
+
+/**
+ * A passive infrared motion sensor (gpiozero's MotionSensor): one reading at a time, ten a second.
+ *
+ *      pir := new motion_sensor(4);
+ *      pir.when_motion { light.on(); };  pir.when_no_motion { light.off(); };
+ *      pir.wait_for_motion(10.0)
+ */
+class motion_sensor base smoothed_input_device {
+    /** a motion sensor on GPIO `number` */
+    motion_sensor(number: _int64) -> base(number, 1, 0.1, 0.5, averaging.mean) {
+        kind_ = "motion sensor";
+        sampler_ = { -> (decimal) return state_to_value(pin_!!.state()); };
+        configure_ = { -> pin_!!.input_with_pull(pull_); start_sampling(); };
+        ready();
+    }
+
+    /** is motion seen? */
+    def motion_detected() : bool { return is_active(); }
+    /** run `handler` on motion */
+    def when_motion(handler: ()()?) : self { return when_activated(handler); }
+    /** run `handler` when the motion stops */
+    def when_no_motion(handler: ()()?) : self { return when_deactivated(handler); }
+    /** wait for motion */
+    def wait_for_motion(timeout_seconds: decimal) : bool { return wait_for_active(timeout_seconds); }
+    /** wait for the motion to stop */
+    def wait_for_no_motion(timeout_seconds: decimal) : bool { return wait_for_inactive(timeout_seconds); }
+}
+
+/**
+ * A light dependent resistor with a capacitor (gpiozero's LightSensor): the capacitor is drained, then the time it
+ * takes to charge through the LDR is measured; the quicker, the brighter. The value is 0 (dark) to 1 (light),
+ * active above 0.1.
+ *
+ *      ldr := new light_sensor(18);
+ *      ldr.wait_for_light(10.0);
+ *      ldr.when_dark { lamp.on(); };
+ *      ldr.charge_time_limit(0.02)                // a bigger capacitor
+ */
+class light_sensor base smoothed_input_device {
+    private charge_limit : decimal = 0.01;
+    private charged : event = new event();
+    private charge_time : decimal? = null;
+
+    /** a light sensor on GPIO `number` */
+    light_sensor(number: _int64) -> base(number, 5, 0, 0.1, averaging.median) {
+        kind_ = "light sensor";
+        pull_ = pin_pull.floating;
+        active_state_ = true;
+        sampler_ = { -> (decimal) return read_charge(); };
+        configure_ = { -> configure_charging(); };
+        ready();
+    }
+
+    /** the seconds a charge may take before it counts as dark (0.01 by default) */
+    def charge_time_limit(seconds: decimal) : self {
+        if(seconds <= 0) { throw new illegal_argument_exception("the charge time limit is above 0 seconds, not " + seconds); }
+        charge_limit = seconds;
+        return self;
+    }
+
+    /** the charge time limit */
+    def charge_time_limit() : decimal { return charge_limit; }
+
+    private def configure_charging() {
+        p := pin_!!;
+        p.input_with_pull(pull_);
+        p.set_edges(rising);
+        p.set_bounce(0);
+        p.set_when_changed({ moment: decimal, state: decimal -> charge_time = moment; charged.fire(); });
+        start_sampling();
+    }
+
+    private def read_charge() : decimal {
+        p := pin_!!;
+        p.set_function(output);
+        p.set_state(0);
+        thread.sleep(100);
+        charge_time = null;
+        charged = new event();
+        gate := charged;
+        start : decimal = ticks();
+        p.set_function(input);
+        gate.wait_for(charge_limit * 1000);
+        with(charge_time) as moment {
+            taken : decimal = (moment - start) / charge_limit;
+            if(taken > 1) { taken = 1; }
+            if(taken < 0) { taken = 0; }
+            return 1 - taken;
+        }
+        return 0;
+    }
+
+    /** is it light? */
+    def light_detected() : bool { return is_active(); }
+    /** run `handler` when it gets light */
+    def when_light(handler: ()()?) : self { return when_activated(handler); }
+    /** run `handler` when it gets dark */
+    def when_dark(handler: ()()?) : self { return when_deactivated(handler); }
+    /** wait for light */
+    def wait_for_light(timeout_seconds: decimal) : bool { return wait_for_active(timeout_seconds); }
+    /** wait for dark */
+    def wait_for_dark(timeout_seconds: decimal) : bool { return wait_for_inactive(timeout_seconds); }
+}
+
+/**
+ * An HC-SR04 ultrasonic distance sensor (gpiozero's DistanceSensor): a trigger pin and an echo pin (through a
+ * voltage divider to 3.3 V). The distance in metres, up to max_distance (1 m by default); the value is distance /
+ * max_distance; in_range() below threshold_distance (0.3 m).
+ *
+ *      sonar := new distance_sensor(24, 23);     // echo, trigger
+ *      sonar.distance()                          // metres
+ *      sonar.when_in_range { ... };  sonar.when_out_of_range { ... };
+ *      sonar.max_distance(2).threshold_distance(0.5);
+ */
+class distance_sensor base smoothed_input_device {
+    private trigger_number : _int64;
+    private trigger_pin : pin? = null;
+    private max_distance_ : decimal = 1;
+    private echo_fired : event = new event();
+    private echo_rise : decimal? = null;
+    private echo_fall : decimal? = null;
+    private static echo_guard : string = "echo";
+    /** the speed of sound in m/s */
+    speed_of_sound : decimal = 343.26;
+
+    /** a sensor with `echo` and `trigger` pins, nine readings averaged */
+    distance_sensor(echo: _int64, trigger: _int64) -> base(echo, 9, 0.06, 0.3, averaging.median) {
+        if(trigger < 0) { throw new illegal_argument_exception("a GPIO number is 0 or above, not " + trigger); }
+        kind_ = "distance sensor";
+        trigger_number = trigger;
+        extra_pins.add(trigger);
+        pull_ = pin_pull.floating;
+        active_state_ = true;
+        sampler_ = { -> (decimal) return read_echo(); };
+        configure_ = { -> configure_echo(); };
+        ready();
+    }
+
+    override def describe() : string { return "distance sensor on GPIO" + number_ + " (echo) and GPIO" + trigger_number + " (trigger)"; }
+
+    private def configure_echo() {
+        p := pin_!!;
+        p.input_with_pull(pull_);
+        p.set_edges(both);
+        p.set_bounce(0);
+        p.set_when_changed({ moment: decimal, state: decimal ->
+            if(state != 0) { echo_rise = moment; } else { echo_fall = moment; echo_fired.fire(); }
+        });
+        t := circuit.pins().pin(trigger_number);
+        t.output_with_state(0);
+        trigger_pin = t;
+        start_sampling();
+    }
+
+    private def read_echo() : decimal {
+        p := pin_!!;
+        if(p.state() != 0) {
+            if(!echo_fired.wait_for(50)) { return -1; }        // the echo pin stuck high: no reading
+        }
+        echo_fired = new event();
+        gate := echo_fired;
+        echo_rise = null;
+        echo_fall = null;
+        lock(echo_guard) {
+            trigger_pin!!.set_state(1);
+            thread.sleep_micros(10);
+            trigger_pin!!.set_state(0);
+            if(!gate.wait_for(100)) { return -1; }           // no echo at all
+        }
+        with(echo_rise) as rose {
+            with(echo_fall) as fell {
+                distance : decimal = (fell - rose) * speed_of_sound / 2;
+                if(distance > max_distance_) { return 1; }
+                return distance / max_distance_;
+            }
+        }
+        return -1;                                            // only the falling edge was seen: too quick
+    }
+
+    /** the farthest distance measured, in metres (1 by default) */
+    def max_distance() : decimal { return max_distance_; }
+
+    /** set the farthest distance; the threshold distance keeps its metres */
+    def max_distance(metres: decimal) : self {
+        if(metres <= 0) { throw new illegal_argument_exception("the maximum distance is above 0 m, not " + metres); }
+        keep : decimal = threshold_distance();
+        max_distance_ = metres;
+        threshold_distance(keep);
+        return self;
+    }
+
+    /** the distance below which the sensor is in range, in metres (0.3 by default) */
+    def threshold_distance() : decimal { return threshold_ * max_distance_; }
+
+    /** set the in-range distance in metres */
+    def threshold_distance(metres: decimal) : self {
+        threshold(metres / max_distance_);
+        return self;
+    }
+
+    /** the distance in metres (0 to max_distance) */
+    def distance() : decimal { return value() * max_distance_; }
+
+    /** is something within threshold_distance? */
+    def in_range() : bool { return !is_active(); }
+
+    /** the trigger pin, once open */
+    def trigger() : pin { must_be_open(); return trigger_pin!!; }
+
+    /** the echo pin, once open */
+    def echo() : pin { return pin(); }
+
+    /** run `handler` when something comes within range */
+    def when_in_range(handler: ()()?) : self { return when_deactivated(handler); }
+    /** run `handler` when the range empties */
+    def when_out_of_range(handler: ()()?) : self { return when_activated(handler); }
+    /** wait for something in range */
+    def wait_for_in_range(timeout_seconds: decimal) : bool { return wait_for_inactive(timeout_seconds); }
+    /** wait for the range to empty */
+    def wait_for_out_of_range(timeout_seconds: decimal) : bool { return wait_for_active(timeout_seconds); }
+}
+
+/**
+ * A rotary encoder with two pins (gpiozero's RotaryEncoder): steps count up clockwise and down counter-clockwise,
+ * value is steps / max_steps (16 by default), and there are events for each direction.
+ *
+ *      knob := new rotary_encoder(20, 21);
+ *      knob.when_rotated { println(knob.steps()); };
+ *      knob.when_rotated_clockwise { volume.up(); };
+ *      knob.steps()  knob.value()  knob.set_steps(0)
+ *      new rotary_encoder(20, 21).max_steps(8).wrap()
+ */
+class rotary_encoder base device {
+    private a_ : plain_input;
+    private b_ : plain_input;
+    private events : device_events = new device_events();
+    private steps_ : _int64 = 0;
+    private max_steps_ : _int64 = 16;
+    private threshold_low : _int64 = 0;
+    private threshold_high : _int64 = 0;
+    private wrap_ : bool = false;
+    private state : _int64 = 0;                 // 0 idle, 1 ccw1, 2 ccw2, 3 ccw3, 4 cw1, 5 cw2, 6 cw3
+    private edge_bits : _int64 = 0;
+    private when_rotated_ : ()()? = null;
+    private when_cw_ : ()()? = null;
+    private when_ccw_ : ()()? = null;
+    private rotated_gate : event = new event();
+    private cw_gate : event = new event();
+    private ccw_gate : event = new event();
+    private bounce_ : decimal = 0;
+
+    /** an encoder on pins `a` and `b`, both pulled up */
+    rotary_encoder(a: _int64, b: _int64) {
+        a_ = new plain_input(a, true);
+        b_ = new plain_input(b, true);
+        a_.pull_up();
+        b_.pull_up();
+        ready();
+    }
+
+    override def describe() : string { return "rotary encoder on GPIO" + a_.number() + " and GPIO" + b_.number(); }
+
+    override def pin_needs() : list<pin_need> {
+        needs := new list<pin_need>();
+        needs.add(new pin_need(a_.number(), "input", describe()));
+        needs.add(new pin_need(b_.number(), "input", describe()));
+        return needs;
+    }
+
+    override def open_pins() {
+        a_.open_now();
+        b_.open_now();
+        events.reset(ticks());
+        a_.pin().set_bounce(bounce_);
+        b_.pin().set_bounce(bounce_);
+        a_.pin().set_edges(both);
+        b_.pin().set_edges(both);
+        a_.pin().set_when_changed({ moment: decimal, s: decimal -> a_changed(moment, s); });
+        b_.pin().set_when_changed({ moment: decimal, s: decimal -> b_changed(moment, s); });
+        events.fire(ticks(), is_active());
+    }
+
+    override def close_pins() {
+        a_.close();
+        b_.close();
+    }
+
+    // gpiozero's state machine: TRANSITIONS[state][edge] with edge = (a << 1) | b
+    private static const NEXT : _int64[] = new _int64[] {
+        0, 1, 4, 0,        // idle
+        0, 1, 3, 2,        // ccw1
+        0, 1, 3, 2,        // ccw2
+        -1, 0, 3, 2,       // ccw3  (-1: one step counter-clockwise)
+        0, 6, 4, 5,        // cw1
+        0, 6, 4, 5,        // cw2
+        7, 6, 0, 5 };      // cw3   (7: one step clockwise)
+
+    private def a_changed(moment: decimal, s: decimal) {
+        level : _int64 = 0;
+        if(a_.state_to_value(s) != 0) { level = 1; }
+        change_state(moment, (level << 1) | (edge_bits & 1));
+    }
+
+    private def b_changed(moment: decimal, s: decimal) {
+        level : _int64 = 0;
+        if(b_.state_to_value(s) != 0) { level = 1; }
+        change_state(moment, (edge_bits & 2) | level);
+    }
+
+    private def change_state(moment: decimal, edge: _int64) {
+        edge_bits = edge;
+        next : _int64 = NEXT[state * 4 + edge];
+        if(next == 7) {
+            if(max_steps_ == 0 || steps_ < max_steps_) { steps_++; }
+            else if(wrap_) { steps_ = 0 - max_steps_; }
+            cw_gate.fire();
+            cw_gate = new event();
+            with(when_cw_) as h { h(); }
+        } else if(next == -1) {
+            if(max_steps_ == 0 || steps_ > 0 - max_steps_) { steps_--; }
+            else if(wrap_) { steps_ = max_steps_; }
+            ccw_gate.fire();
+            ccw_gate = new event();
+            with(when_ccw_) as h { h(); }
+        } else {
+            state = next;
+            return;
+        }
+        rotated_gate.fire();
+        rotated_gate = new event();
+        with(when_rotated_) as h { h(); }
+        events.fire(moment, is_active());
+        state = 0;
+    }
+
+    /** the steps turned: up clockwise, down counter-clockwise, within -max_steps to max_steps */
+    def steps() : _int64 { return steps_; }
+
+    /** set the step count (clamped to the limits) */
+    def set_steps(count: _int64) : self {
+        value : _int64 = count;
+        if(max_steps_ != 0) {
+            if(value > max_steps_) { value = max_steps_; }
+            if(value < 0 - max_steps_) { value = 0 - max_steps_; }
+        }
+        steps_ = value;
+        return self;
+    }
+
+    /** steps / max_steps, -1 to 1 (0 when max_steps is 0) */
+    override def value() : decimal {
+        if(max_steps_ == 0) { return 0; }
+        return steps_ / (max_steps_ as decimal);
+    }
+
+    /** set the value -1 to 1 (as steps) */
+    override def set_value(value: decimal) {
+        v : decimal = value;
+        if(v < -1) { v = -1; }
+        if(v > 1) { v = 1; }
+        steps_ = (v * max_steps_) as _int64;
+    }
+
+    /** are the steps within threshold_steps? */
+    override def is_active() : bool { return threshold_low <= steps_ && steps_ <= threshold_high; }
+
+    /** the steps at which value() is 1 (16 by default; 0 for no limit) */
+    def max_steps(count: _int64) : self {
+        if(count < 0) { throw new illegal_argument_exception("max_steps is 0 or more, not " + count); }
+        max_steps_ = count;
+        return self;
+    }
+
+    /** the step limit */
+    def max_steps() : _int64 { return max_steps_; }
+
+    /** the steps between which the encoder counts as active (0 and 0 by default) */
+    def threshold_steps(low: _int64, high: _int64) : self {
+        if(high < low) { throw new illegal_argument_exception("the upper threshold cannot be below the lower"); }
+        threshold_low = low;
+        threshold_high = high;
+        return self;
+    }
+
+    /** the lower threshold step */
+    def threshold_low_step() : _int64 { return threshold_low; }
+
+    /** the upper threshold step */
+    def threshold_high_step() : _int64 { return threshold_high; }
+
+    /** at the limit, continue from the other end instead of stopping */
+    def wrap() : self { wrap_ = true; return self; }
+
+    /** stop at the limits (the default) */
+    def no_wrap() : self { wrap_ = false; return self; }
+
+    /** does the count wrap? */
+    def is_wrap() : bool { return wrap_; }
+
+    /** bounce time of both pins, in seconds */
+    def bounce_time(seconds: decimal) : self {
+        bounce_ = seconds;
+        if(is_open()) { a_.pin().set_bounce(seconds); b_.pin().set_bounce(seconds); }
+        return self;
+    }
+
+    /** the pin a device */
+    def a() : plain_input { return a_; }
+    /** the pin b device */
+    def b() : plain_input { return b_; }
+
+    /** run `handler` on every step */
+    def when_rotated(handler: ()()?) : self { when_rotated_ = handler; return self; }
+    /** run `handler` on a clockwise step */
+    def when_rotated_clockwise(handler: ()()?) : self { when_cw_ = handler; return self; }
+    /** run `handler` on a counter-clockwise step */
+    def when_rotated_counter_clockwise(handler: ()()?) : self { when_ccw_ = handler; return self; }
+    /** run `handler` when the steps enter the threshold range */
+    def when_activated(handler: ()()?) : self { events.when_activated(handler); return self; }
+    /** run `handler` when the steps leave the threshold range */
+    def when_deactivated(handler: ()()?) : self { events.when_deactivated(handler); return self; }
+
+    /** wait for a step, at most `timeout_seconds` */
+    def wait_for_rotate(timeout_seconds: decimal) : bool { return wait_on(rotated_gate, timeout_seconds); }
+    /** wait for a clockwise step */
+    def wait_for_rotate_clockwise(timeout_seconds: decimal) : bool { return wait_on(cw_gate, timeout_seconds); }
+    /** wait for a counter-clockwise step */
+    def wait_for_rotate_counter_clockwise(timeout_seconds: decimal) : bool { return wait_on(ccw_gate, timeout_seconds); }
+
+    private def wait_on(gate: event, timeout_seconds: decimal) : bool {
+        must_be_open();
+        if(timeout_seconds < 0) { gate.wait(); return true; }
+        return gate.wait_for(timeout_seconds * 1000);
+    }
+}

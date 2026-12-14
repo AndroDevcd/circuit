@@ -1,0 +1,235 @@
+mod circuit_tests_rig;
+
+import ( std.testing, std.io, std.system, circuit )
+
+/**
+ * circuit.rig: the circuit's checks (every problem at once, before a pin is touched), its block form, the checks a
+ * device made on its own runs, the pin layer's error paths on this machine (a GPIO chip, an I2C bus or a serial port
+ * that is not there), diagnose() and benchmark() on the mock pins.
+ */
+
+/** the fatal problems' texts, one per line */
+def fatal_texts(problems: list<problem>) : string {
+    words := new list<string>();
+    foreach(p in problems) { if(p.fatal) { words.add(p.text); } }
+    return io_strings.join(words, "\n");
+}
+
+/** how many problems are fatal */
+def fatal_count(problems: list<problem>) : _int64 {
+    count : _int64 = 0;
+    foreach(p in problems) { if(p.fatal) { count++; } }
+    return count;
+}
+
+tests "circuit.rig" {
+    tests "checks" {
+        test "devices made in a circuit wait for check(), then open in order; close() closes them all" {
+            pins := test_pins();
+            rig := new circuit();
+            light := rig.led(17);
+            press := rig.button(2);
+            expect_false(light.is_open());
+            expect_throws<illegal_state_exception>() { light.on(); };
+            expect(rig.devices().size()).should_be(2);
+            expect(pins.holder(17)).should_be("");
+            rig.check();
+            expect_true(rig.is_checked());
+            expect_true(light.is_open());
+            expect(pins.holder(17)).should_be("led on GPIO17");
+            light.on();
+            expect(pins.mock(17).state()).should_be(1);
+            pins.mock(2).drive_low();
+            expect_true(press.is_pressed());
+            expect_throws<illegal_state_exception>() { rig.led(4); };
+            rig.close();
+            expect_true(rig.is_closed());
+            expect_true(light.is_closed());
+            expect(pins.holder(17)).should_be("");
+            rig.close();
+        }
+        test "every problem is reported at once and no pin is touched: a pin twice, a bus pin, a pin off the header, a silent I2C address, a missing serial port" {
+            pins := test_pins("Raspberry Pi Model B Rev 2").enable_i2c();
+            rig := new circuit();
+            rig.led(17);
+            rig.button(17);
+            rig.led(2);
+            rig.led(21);
+            rig.i2c(0x76);
+            rig.serial("/dev/ttyUSB0", 9600);
+            found := rig.problems();
+            expect(fatal_count(found)).should_be(5);
+            text := fatal_texts(found);
+            expect(text).should_contain("GPIO17 is used twice: by led on GPIO17 and by button on GPIO17");
+            expect(text).should_contain("GPIO2 is I2C1 SDA while that bus is enabled");
+            expect(text).should_contain("GPIO21 is not on the header of Raspberry Pi Model B Rev 2");
+            expect(text).should_contain("nothing answers at 0x76 on I2C bus 1");
+            expect(text).should_contain("there is no serial port /dev/ttyUSB0");
+            caught := "";
+            try { rig.check(); } catch(e: circuit_exception) { caught = e.get_message(); expect(e.problems.size()).should_be(found.size()); }
+            expect(caught).should_contain("the circuit has 5 problems");
+            expect_false(rig.is_checked());
+            expect(pins.holder(17)).should_be("");
+            expect_true(pins.mock(17).function() == gpio_direction.input);
+        }
+        test "a missing I2C bus, a pin that does not exist, a machine without GPIO, and a pin held outside the circuit" {
+            pins := test_pins();
+            outside := new led(5);
+            rig := new circuit();
+            rig.i2c(0x76);
+            rig.led(60);
+            rig.button(5);
+            found := rig.problems();
+            text := fatal_texts(found);
+            expect(text).should_contain("there is no I2C bus 1");
+            expect(text).should_contain("GPIO60 does not exist");
+            expect(text).should_contain("GPIO5 is already in use by led on GPIO5");
+            expect(fatal_count(found)).should_be(3);
+            outside.close();
+            pins.without_gpio("GPIO needs Linux: this is windows-x64");
+            alone := new circuit();
+            alone.led(17);
+            expect(fatal_texts(alone.problems())).should_be("GPIO needs Linux: this is windows-x64");
+        }
+        test "software PWM on a pin without hardware PWM is a note, not a problem; check() keeps the notes" {
+            pins := test_pins();
+            rig := new circuit();
+            rig.pwm_led(17);
+            rig.pwm_led(18);
+            found := rig.problems();
+            expect(fatal_count(found)).should_be(0);
+            expect(found.size()).should_be(1);
+            expect(found.at(0).text).should_contain("GPIO17 has no hardware PWM");
+            expect(found.at(0).pin).should_be(17);
+            expect("" + found.at(0)).should_contain("note:");
+            rig.check();
+            expect(rig.notes().size()).should_be(1);
+            rig.close();
+        }
+        test "a device made on its own runs the same checks and throws before touching the pin" {
+            pins := test_pins().enable_i2c().enable_uart();
+            caught := "";
+            try { new led(2); } catch(e: circuit_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("GPIO2 is I2C1 SDA while that bus is enabled");
+            expect(pins.holder(2)).should_be("");
+            expect_throws<circuit_exception>() { new button(14); };
+            expect_throws<circuit_exception>() { new led(58); };
+            fine := new led(17);
+            expect_true(fine.is_open());
+            dim := new pwm_led(17 + 10);
+            expect_true(dim.is_open());
+        }
+        test "the I2C and serial expectations open after check() and answer through the rig's devices" {
+            pins := test_pins().i2c_device(1, 0x76).serial_port("/dev/ttyUSB0");
+            rig := new circuit();
+            sensor := rig.i2c(0x76);
+            link := rig.serial("/dev/ttyUSB0", 115200);
+            expect(sensor.address()).should_be(0x76);
+            expect(sensor.bus()).should_be(1);
+            expect(link.path()).should_be("/dev/ttyUSB0");
+            expect(link.baud()).should_be(115200);
+            expect_throws<illegal_state_exception>() { sensor.read_register(0xD0); };
+            expect_throws<illegal_state_exception>() { link.write("x"); };
+            expect(fatal_count(rig.problems())).should_be(0);
+            // the devices open against the real kernel, which this machine has not: check() reports it
+            if(platform_info.is_windows()) {
+                expect_throws<hardware_exception>() { rig.check(); };
+            }
+            rig.close();
+        }
+        test "the block form makes the devices members and checks at the end" {
+            pins := test_pins();
+            seen := new list<string>();
+            rig := circuit {
+                light := led(17);
+                press := button(2);
+                press.when_pressed({ -> light.toggle(); });
+                seen.add(light.describe());
+            };
+            expect(rig.devices().size()).should_be(2);
+            expect_true(rig.is_checked());
+            expect(seen.at(0)).should_be("led on GPIO17");
+            pins.mock(2).drive_low();
+            expect(pins.mock(17).state()).should_be(1);
+            rig.close();
+            caught := "";
+            try {
+                circuit {
+                    led(17);
+                    led(17);
+                };
+            } catch(e: throwable) { caught = "" + e; }
+            expect(caught).should_contain("GPIO17 is used twice");
+            expect(pins.holder(17)).should_be("");
+        }
+        test "a source copies another device's value on a fiber, and the helpers of `values` transform it" {
+            pins := test_pins();
+            press := new button(2);
+            light := new led(17);
+            light.source(press);
+            pins.mock(2).drive_low();
+            thread.sleep(80);
+            expect(pins.mock(17).state()).should_be(1);
+            pins.mock(2).drive_high();
+            thread.sleep(80);
+            expect(pins.mock(17).state()).should_be(0);
+            light.source(values.negated(press));
+            thread.sleep(80);
+            expect(pins.mock(17).state()).should_be(1);
+            expect_true(light.has_source());
+            light.no_source();
+            expect_false(light.has_source());
+            dim := new pwm_led(18).source_delay(0.005);
+            dim.source(values.scaled(press, 0.25, 0.75));
+            thread.sleep(80);
+            expect(pins.mock(18).state()).should_be_near(0.25, 0.0001);
+            pins.mock(2).drive_low();
+            thread.sleep(80);
+            expect(pins.mock(18).state()).should_be_near(0.75, 0.0001);
+            dim.close();
+            light.close();
+            press.close();
+        }
+    }
+
+    tests "machine" {
+        test "the pin layer says why a device is not there, in the kernel's words or this system's" {
+            caught := "";
+            try { new gpio_chip(0); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("gpiochip0");
+            try { new i2c_bus(1); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("/dev/i2c-1");
+            try { new spi_device(0, 0, 0, 1000000); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("/dev/spidev0.0");
+            try { new pwm_channel(0, 0); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("pwmchip0");
+            try { new kernel_led("no-such-led"); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain("no-such-led");
+            missing := "COM99";
+            if(!platform_info.is_windows()) { missing = "/dev/ttyNOWHERE0"; }
+            try { new serial_port(missing, 9600); } catch(e: hardware_exception) { caught = e.get_message(); }
+            expect(caught).should_contain(missing);
+            expect_null(gpio_chip.for_board());
+            expect_true(pwm_chip.all().size() >= 0);
+        }
+        test "diagnose() says what the machine offers and which pins are in use" {
+            pins := test_pins();
+            text := circuit.diagnose();
+            expect(text).should_contain("board: Raspberry Pi 4 Model B");
+            expect(text).should_contain("pins: mock pin factory");
+            expect(text).should_contain("serial port");
+        }
+        test "benchmark() on the mock pins runs the toggle loop and the latency histogram over two wired pins" {
+            pins := test_pins();
+            pins.mock(27).connect_to(pins.mock(17));
+            // the wire goes from the output (27) to the input (17): benchmark writes 27 and listens on 17
+            pins.mock(17);
+            text := circuit.benchmark(27, 17);
+            expect(text).should_contain("led.on()/off():");
+            expect(text).should_contain("toggles/s");
+            expect(text).should_contain("edge -> handler: 200 of 200 edges seen");
+            expect(text).should_contain("median");
+            expect(text).should_contain("gc:");
+        }
+    }
+}

@@ -1,0 +1,214 @@
+mod circuit;
+
+import ( std.io, std.system )
+
+/** which way a PWM output's duty cycle counts: normal (high for the duty), or inversed */
+enum pwm_polarity { normal, inversed }
+
+/**
+ * A hardware PWM channel through sysfs: `/sys/class/pwm/pwmchipN/pwmM` with its period, duty_cycle, enable and
+ * polarity files. python-periphery's PWM.
+ *
+ *      out := new pwm_channel(0, 0);                 // chip 0, channel 0; exported, period read
+ *      out.frequency(1000).duty_cycle(0.25).enable(); // 1 kHz, a quarter on
+ *      out.duty_cycle(0.5);                           // one file write: the period is cached
+ *      out.close();                                   // disabled and unexported
+ *
+ * On a Raspberry Pi the chip appears only with the `pwm` or `pwm-2chan` device tree overlay (config.txt), and
+ * which channel drives which GPIO is the overlay's to say; pwm_chip.all() lists what the kernel has. Setting the
+ * period below the current duty cycle is refused by the kernel: frequency() lowers the duty first when it must.
+ * Everything else here is a text file written or read.
+ */
+class pwm_channel {
+    private chip_ : _int64;
+    private channel_ : _int64;
+    private path_ : string;
+    private period_ns_ : _int64 = 0;
+    private closed : bool = false;
+
+    /** export channel `channel` of `/sys/class/pwm/pwmchip<chip>` and read its period; throws hardware_exception when the chip or channel is not there */
+    pwm_channel(chip: _int64, channel: _int64) {
+        chip_ = chip;
+        channel_ = channel;
+        chip_path := "/sys/class/pwm/pwmchip" + chip;
+        path_ = chip_path + "/pwm" + channel;
+        if(!libc.exists(chip_path)) { throw new hardware_exception("opening PWM chip " + chip + ": " + chip_path + " is not there (on a Raspberry Pi the pwm overlay in config.txt makes it)"); }
+        if(!libc.exists(path_)) {
+            try {
+                new file(chip_path + "/export").write_text("" + channel + "\n");
+            } catch(refused: throwable) {
+                throw new hardware_exception("exporting PWM channel " + channel + " of chip " + chip + ": " + refused.get_message());
+            }
+        }
+        // udev applies its rules after the export; wait up to a second for the channel's files to be ours
+        exported : bool = false;
+        for(tries : _int64 = 0; tries < 10 && !exported; tries++) {
+            if(libc.exists(path_ + "/period")) {
+                try {
+                    new file(path_ + "/period").read_text();
+                    exported = true;
+                } catch(not_yet: throwable) {
+                    thread.sleep(100);
+                }
+            } else {
+                thread.sleep(100);
+            }
+        }
+        if(!exported) { throw new hardware_exception("exporting PWM channel " + channel + " of chip " + chip + ": " + path_ + " did not appear"); }
+        period_ns_ = read_number("period");
+    }
+
+    private def attribute(name: string) : string {
+        return path_ + "/" + name;
+    }
+
+    private def write_attribute(name: string, value: string) {
+        if(closed) { throw new illegal_state_exception("PWM channel " + channel_ + " of chip " + chip_ + " is closed"); }
+        try {
+            new file(attribute(name)).write_text(value + "\n");
+        } catch(refused: throwable) {
+            throw new hardware_exception("writing " + value + " to " + attribute(name) + ": " + refused.get_message());
+        }
+    }
+
+    private def read_attribute(name: string) : string {
+        if(closed) { throw new illegal_state_exception("PWM channel " + channel_ + " of chip " + chip_ + " is closed"); }
+        try {
+            return io_strings.trim(new file(attribute(name)).read_text());
+        } catch(refused: throwable) {
+            throw new hardware_exception("reading " + attribute(name) + ": " + refused.get_message());
+        }
+    }
+
+    private def read_number(name: string) : _int64 {
+        text := read_attribute(name);
+        if(!io_strings.is_int(text)) { throw new hardware_exception(attribute(name) + " holds \"" + text + "\", not a number"); }
+        return io_strings.parse_number(text) as _int64;
+    }
+
+    /** the chip's number */
+    def chip() : _int64 { return chip_; }
+
+    /** the channel's number on its chip */
+    def channel() : _int64 { return channel_; }
+
+    /** the channel's sysfs path */
+    def path() : string { return path_; }
+
+    /** the period in nanoseconds, as set (read from the kernel at open) */
+    def period_ns() : _int64 { return period_ns_; }
+
+    /** set the period in nanoseconds; a duty cycle longer than the new period is lowered first */
+    def period_ns(nanos: _int64) : self {
+        if(nanos <= 0) { throw new illegal_argument_exception("a PWM period is above 0 ns, not " + nanos); }
+        if(duty_cycle_ns() > nanos) { write_attribute("duty_cycle", "0"); }
+        write_attribute("period", "" + nanos);
+        period_ns_ = nanos;
+        return self;
+    }
+
+    /** the period in seconds */
+    def period() : decimal { return period_ns_ / 1000000000.0; }
+
+    /** set the period in seconds */
+    def period(seconds: decimal) : self { return period_ns((seconds * 1000000000) as _int64); }
+
+    /** the frequency in Hz */
+    def frequency() : decimal {
+        if(period_ns_ == 0) { return 0; }
+        return 1000000000.0 / period_ns_;
+    }
+
+    /** set the frequency in Hz */
+    def frequency(hz: decimal) : self {
+        if(hz <= 0) { throw new illegal_argument_exception("a PWM frequency is above 0 Hz, not " + hz); }
+        return period_ns((1000000000.0 / hz) as _int64);
+    }
+
+    /** the duty cycle in nanoseconds, from the kernel */
+    def duty_cycle_ns() : _int64 { return read_number("duty_cycle"); }
+
+    /** set the duty cycle in nanoseconds */
+    def duty_cycle_ns(nanos: _int64) : self {
+        if(nanos < 0) { throw new illegal_argument_exception("a PWM duty cycle is 0 ns or more, not " + nanos); }
+        write_attribute("duty_cycle", "" + nanos);
+        return self;
+    }
+
+    /** the duty cycle as a ratio, 0 to 1 */
+    def duty_cycle() : decimal {
+        if(period_ns_ == 0) { return 0; }
+        return duty_cycle_ns() / (period_ns_ as decimal);
+    }
+
+    /** set the duty cycle as a ratio, 0 to 1 (one file write: the period is cached) */
+    def duty_cycle(ratio: decimal) : self {
+        if(ratio < 0 || ratio > 1) { throw new illegal_argument_exception("a PWM duty cycle is 0 to 1, not " + ratio); }
+        return duty_cycle_ns((ratio * period_ns_) as _int64);
+    }
+
+    /** the polarity */
+    def polarity() : pwm_polarity {
+        if(read_attribute("polarity") == "inversed") { return pwm_polarity.inversed; }
+        return pwm_polarity.normal;
+    }
+
+    /** set the polarity (the kernel allows it only while disabled) */
+    def polarity(wanted: pwm_polarity) : self {
+        if(wanted == pwm_polarity.inversed) { write_attribute("polarity", "inversed"); } else { write_attribute("polarity", "normal"); }
+        return self;
+    }
+
+    /** is the output running? */
+    def is_enabled() : bool { return read_attribute("enable") == "1"; }
+
+    /** start the output */
+    def enable() : self { write_attribute("enable", "1"); return self; }
+
+    /** stop the output */
+    def disable() : self { write_attribute("enable", "0"); return self; }
+
+    /** disable the channel and unexport it */
+    def close() {
+        if(closed) { return; }
+        try { write_attribute("enable", "0"); } catch(ignored: throwable) { }
+        try { new file("/sys/class/pwm/pwmchip" + chip_ + "/unexport").write_text("" + channel_ + "\n"); } catch(ignored: throwable) { }
+        closed = true;
+    }
+
+    override def to_string() : string? {
+        return "PWM chip " + chip_ + " channel " + channel_ + " (period " + period_ns_ + " ns)";
+    }
+}
+
+/** what the kernel knows about a PWM chip: `pwm_chip.all()` */
+class pwm_chip {
+    /** the chip's number (pwmchipN) */
+    number : _int64;
+    /** how many channels it has (npwm) */
+    channels : _int64;
+
+    pwm_chip(number: _int64, channels: _int64) {
+        self->number = number;
+        self->channels = channels;
+    }
+
+    /** every PWM chip in `/sys/class/pwm`, by number */
+    static def all() : list<pwm_chip> {
+        found := new list<pwm_chip>();
+        if(!libc.is_linux()) { return found; }
+        for(n : _int64 = 0; n < 32; n++) {
+            path := "/sys/class/pwm/pwmchip" + n;
+            if(!libc.exists(path)) { continue; }
+            count := io_strings.trim(libc.read_small_file(path + "/npwm"));
+            channels : _int64 = 0;
+            if(io_strings.is_int(count)) { channels = io_strings.parse_number(count) as _int64; }
+            found.add(new pwm_chip(n, channels));
+        }
+        return found;
+    }
+
+    override def to_string() : string? {
+        return "pwmchip" + number + ", " + channels + " channels";
+    }
+}

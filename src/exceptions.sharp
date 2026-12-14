@@ -1,0 +1,74 @@
+mod circuit;
+
+/**
+ * The exceptions of the package.
+ *
+ *      hardware_exception          the kernel refused a call (open, ioctl, read, write): the message names the
+ *                                  device, what was asked and the system's reason ("Permission denied (errno 13)")
+ *      pin_exception               a pin was used against its nature: a value set on an input, a pull on an output,
+ *                                  PWM on a pin without it, an unknown pull or edge
+ *      pin_in_use_exception        a second device asked for a pin a device already holds
+ *      device_closed_exception     a device was used after close()
+ *      circuit_exception           circuit.check() found problems: every one of them is in `problems`, and in the
+ *                                  message, one per line
+ *
+ * Bad values (a duty cycle above 1, a negative hold time, a servo angle outside its range) throw the standard
+ * library's illegal_argument_exception, as the rest of the library does.
+ */
+class hardware_exception base io_exception {
+    public hardware_exception(message: string?) -> base(message) {}
+}
+
+class pin_exception base exception {
+    public pin_exception(message: string?) -> base(message) {}
+}
+
+class pin_in_use_exception base pin_exception {
+    public pin_in_use_exception(message: string?) -> base(message) {}
+}
+
+class device_closed_exception base illegal_state_exception {
+    public device_closed_exception(message: string?) -> base(message) {}
+}
+
+/** one thing circuit.check() found: what, where, and whether the circuit can run with it */
+class problem {
+    /** what is wrong, in one sentence */
+    text : string;
+    /** the pin it is about, or -1 */
+    pin : _int64 = -1;
+    /** true: the circuit cannot run; false: it runs, but the user should know (software PWM, say) */
+    fatal : bool = true;
+
+    problem(text: string, pin: _int64, fatal: bool) {
+        self->text = text;
+        self->pin = pin;
+        self->fatal = fatal;
+    }
+
+    override def to_string() : string? {
+        if(fatal) { return text; }
+        return "note: " + text;
+    }
+}
+
+class circuit_exception base exception {
+    /** every problem, fatal ones and notes */
+    problems : list<problem>;
+
+    public circuit_exception(problems: list<problem>) -> base(circuit_exception.describe(problems)) {
+        self->problems = problems;
+    }
+
+    /** the problems as text, one per line, the fatal ones first */
+    static def describe(problems: list<problem>) : string {
+        words := new string_builder();
+        count : _int64 = 0;
+        foreach(p in problems) { if(p.fatal) { count++; } }
+        if(count == 1) { words.append("the circuit has 1 problem"); }
+        else { words.append("the circuit has " + count + " problems"); }
+        foreach(p in problems) { if(p.fatal) { words.append("\n  - ").append(p.text); } }
+        foreach(p in problems) { if(!p.fatal) { words.append("\n  - note: ").append(p.text); } }
+        return words.build();
+    }
+}

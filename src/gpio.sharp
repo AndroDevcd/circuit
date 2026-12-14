@@ -1,0 +1,689 @@
+mod circuit;
+
+import ( std.io, std.c, std.system )
+
+/** which way a line works: an input, an output, or an output that starts low or high */
+enum gpio_direction { input, output, output_low, output_high }
+
+/** which edges of an input line the kernel reports as events */
+enum gpio_edge { none, rising, falling, both }
+
+/** the pull resistor of a line: left as it is, pulled up, pulled down, or switched off */
+enum gpio_bias { as_is, pull_up, pull_down, disabled }
+
+/** how an output drives its line: both ways (the default), open drain, or open source */
+enum gpio_drive { push_pull, open_drain, open_source }
+
+/** the clock that stamps edge events: the monotonic clock (the default), the wall clock, or the hardware timestamping engine */
+enum gpio_clock { monotonic, realtime, hardware }
+
+/**
+ * A GPIO chip: one of the kernel's `/dev/gpiochipN` character devices, with its name, its label and how many
+ * lines it has. The pin layer's first door.
+ *
+ *      chip := gpio_chip.for_board();                       // the Pi's chip, found by its label (never by number:
+ *                                                           // the Pi 5's lines moved between gpiochip4 and
+ *                                                           // gpiochip0 across kernels)
+ *      chip := gpio_chip.find("pinctrl-rp1");               // a chip by label
+ *      chip := new gpio_chip(0);                            // or by number, when you know it
+ *      foreach(c in gpio_chip.all()) { println(c); }       // gpiochip0 "pinctrl-rp1", 54 lines
+ *
+ *      line := new gpio_line(chip, 17, output);             // then lines (gpio_line) or groups of lines (lines)
+ *
+ * The chip stays open while lines of it are in use (every line request goes through its file descriptor) and is
+ * closed with close(). This is python-periphery's chip handling; Python's gpiod has `gpiod.Chip`, Go's periph.io
+ * `gpioreg`.
+ */
+class gpio_chip {
+    private path_ : string;
+    private fd_ : _int64 = -1;
+    private name_ : string = "";
+    private label_ : string = "";
+    private lines_ : _int64 = 0;
+
+    /** the labels the Raspberry Pi's GPIO chips carry, newest first: RP1 (Pi 5), BCM2712, BCM2711 (Pi 4), BCM2837 and BCM2835 (Pi 3 and before) */
+    static const pi_labels : string[] = new string[] { "pinctrl-rp1", "pinctrl-bcm2712", "pinctrl-bcm2711", "pinctrl-bcm2837", "pinctrl-bcm2835" };
+
+    /** open the chip at `path` ("/dev/gpiochip0"); throws hardware_exception when it is not there or refused */
+    gpio_chip(path: string) {
+        path_ = path;
+        open();
+    }
+
+    /** open `/dev/gpiochip<number>` */
+    gpio_chip(number: _int64) {
+        path_ = "/dev/gpiochip" + number;
+        open();
+    }
+
+    private def open() {
+        if(!libc.is_linux()) { throw new hardware_exception("opening " + path_ + ": GPIO character devices exist on Linux only (this is " + platform_info.platform_id() + ")"); }
+        fd_ = libc.open_or_throw(path_, kernel_abi.O_RDWR | kernel_abi.O_CLOEXEC);
+        info := new _int8[kernel_abi.GPIOCHIP_INFO_SIZE];
+        if(libc.ioctl(fd_, kernel_abi.GPIO_GET_CHIPINFO_IOCTL, info) < 0) {
+            failure := libc.fail("reading the chip info of " + path_);
+            close();
+            throw failure;
+        }
+        name_ = kernel_abi.text_at(info, 0, kernel_abi.GPIO_MAX_NAME_SIZE);
+        label_ = kernel_abi.text_at(info, kernel_abi.GPIOCHIP_INFO_LABEL, kernel_abi.GPIO_MAX_NAME_SIZE);
+        lines_ = kernel_abi.u32_at(info, kernel_abi.GPIOCHIP_INFO_LINES);
+    }
+
+    /** every chip the kernel has (`/dev/gpiochip0` to `/dev/gpiochip31`), opened; empty on a machine without any */
+    static def all() : list<gpio_chip> {
+        found := new list<gpio_chip>();
+        if(!libc.is_linux()) { return found; }
+        for(n : _int64 = 0; n < 32; n++) {
+            path := "/dev/gpiochip" + n;
+            if(!libc.exists(path)) { continue; }
+            try {
+                found.add(new gpio_chip(path));
+            } catch(refused: hardware_exception) {
+                // a chip we may not open (permissions) is not one we can use
+            }
+        }
+        return found;
+    }
+
+    /** the chip whose label is `label` (or starts with it), opened; null when there is none. Every other chip looked at is closed again. */
+    static def find(label: string) : gpio_chip? {
+        chosen : gpio_chip? = null;
+        foreach(chip in all()) {
+            if(chosen == null && (chip.label() == label || io_strings.starts_with(chip.label(), label))) { chosen = chip; }
+            else { chip.close(); }
+        }
+        return chosen;
+    }
+
+    /** the Raspberry Pi's GPIO chip, found by its label (pi_labels), or null on another board or machine */
+    static def for_board() : gpio_chip? {
+        chosen : gpio_chip? = null;
+        foreach(chip in all()) {
+            if(chosen == null && is_pi_label(chip.label())) { chosen = chip; }
+            else { chip.close(); }
+        }
+        return chosen;
+    }
+
+    /** is this label one of a Raspberry Pi's GPIO chips? */
+    static def is_pi_label(label: string) : bool {
+        foreach(known in pi_labels) {
+            if(label == known) { return true; }
+        }
+        return false;
+    }
+
+    /** the device path */
+    def path() : string { return path_; }
+
+    /** the kernel's name of the chip ("gpiochip0") */
+    def name() : string { return name_; }
+
+    /** the chip's label ("pinctrl-rp1"); may be "" */
+    def label() : string { return label_; }
+
+    /** how many lines the chip has */
+    def line_count() : _int64 { return lines_; }
+
+    /** the chip's file descriptor, for a caller that makes its own ioctl calls; -1 when closed */
+    def fd() : _int64 { return fd_; }
+
+    /** is the chip open? */
+    def is_open() : bool { return fd_ >= 0; }
+
+    private def must_be_open() {
+        if(fd_ < 0) { throw new illegal_state_exception("the GPIO chip " + path_ + " is closed"); }
+    }
+
+    /** what the kernel knows about line `offset`: its name, who holds it, its flags */
+    def line_info(offset: _int64) : gpio_line_info {
+        must_be_open();
+        if(offset < 0 || offset >= lines_) { throw new illegal_argument_exception(path_ + " has lines 0 to " + (lines_ - 1) + ", not " + offset); }
+        info := new _int8[kernel_abi.GPIO_V2_LINE_INFO_SIZE];
+        kernel_abi.put_u32(info, kernel_abi.GPIO_V2_LINE_INFO_OFFSET, offset);
+        if(libc.ioctl(fd_, kernel_abi.GPIO_V2_GET_LINEINFO_IOCTL, info) < 0) {
+            throw libc.fail("reading the info of line " + offset + " of " + path_);
+        }
+        return new gpio_line_info(info);
+    }
+
+    /**
+     * Request `offsets` from the kernel with `flags` (GPIO_V2_LINE_FLAG_...), a debounce period (0: none), the
+     * initial values of output lines (bit i for offsets[i]) and a consumer label; the answer is the request's own
+     * file descriptor, through which the lines are read, written and watched. The expert's call: gpio_line and
+     * lines make it for you.
+     */
+    def request(offsets: _int64[], flags: _int64, debounce_us: _int64, output_bits: _int64, consumer: string) : _int64 {
+        must_be_open();
+        count : _int64 = sizeof(offsets);
+        if(count < 1 || count > kernel_abi.GPIO_V2_LINES_MAX) { throw new illegal_argument_exception("a line request holds 1 to 64 lines, not " + count); }
+        for(i : _int64 = 0; i < count; i++) {
+            if(offsets[i] < 0 || offsets[i] >= lines_) { throw new illegal_argument_exception(path_ + " has lines 0 to " + (lines_ - 1) + ", not " + offsets[i]); }
+        }
+        req := new _int8[kernel_abi.GPIO_V2_LINE_REQUEST_SIZE];
+        for(i : _int64 = 0; i < count; i++) { kernel_abi.put_u32(req, 4 * i, offsets[i]); }
+        kernel_abi.put_text(req, kernel_abi.GPIO_V2_LINE_REQUEST_CONSUMER, consumer, kernel_abi.GPIO_MAX_NAME_SIZE);
+        write_config(req, kernel_abi.GPIO_V2_LINE_REQUEST_CONFIG, flags, debounce_us, output_bits, (flags & kernel_abi.GPIO_V2_LINE_FLAG_OUTPUT) != 0);
+        kernel_abi.put_u32(req, kernel_abi.GPIO_V2_LINE_REQUEST_NUM_LINES, count);
+        if(libc.ioctl(fd_, kernel_abi.GPIO_V2_GET_LINE_IOCTL, req) < 0) {
+            throw libc.fail("requesting line " + describe(offsets) + " of " + path_);
+        }
+        return kernel_abi.s32_at(req, kernel_abi.GPIO_V2_LINE_REQUEST_FD);
+    }
+
+    /** change the configuration of an open request (its fd) in place: the same arguments as request() */
+    def reconfigure(line_fd: _int64, flags: _int64, debounce_us: _int64, output_bits: _int64, with_values: bool, what: string) {
+        config := new _int8[kernel_abi.GPIO_V2_LINE_CONFIG_SIZE];
+        write_config(config, 0, flags, debounce_us, output_bits, with_values);
+        if(libc.ioctl(line_fd, kernel_abi.GPIO_V2_LINE_SET_CONFIG_IOCTL, config) < 0) {
+            throw libc.fail("configuring " + what + " of " + path_);
+        }
+    }
+
+    /** a struct gpio_v2_line_config at `at`: the flags, a debounce attribute for every line when debounce_us > 0, an output values attribute when asked */
+    private def write_config(into: _int8[], at: _int64, flags: _int64, debounce_us: _int64, output_bits: _int64, with_values: bool) {
+        kernel_abi.put_u64(into, at, flags);
+        attrs : _int64 = 0;
+        all_lines : _int64 = 0 - 1;         // every bit set: the attribute applies to every requested line
+        if(debounce_us > 0) {
+            slot : _int64 = at + kernel_abi.GPIO_V2_LINE_CONFIG_ATTRS + attrs * kernel_abi.GPIO_V2_LINE_CONFIG_ATTRIBUTE_SIZE;
+            kernel_abi.put_u32(into, slot, kernel_abi.GPIO_V2_LINE_ATTR_ID_DEBOUNCE);
+            kernel_abi.put_u32(into, slot + 8, debounce_us);
+            kernel_abi.put_u64(into, slot + 16, all_lines);
+            attrs++;
+        }
+        if(with_values) {
+            slot : _int64 = at + kernel_abi.GPIO_V2_LINE_CONFIG_ATTRS + attrs * kernel_abi.GPIO_V2_LINE_CONFIG_ATTRIBUTE_SIZE;
+            kernel_abi.put_u32(into, slot, kernel_abi.GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES);
+            kernel_abi.put_u64(into, slot + 8, output_bits);
+            kernel_abi.put_u64(into, slot + 16, all_lines);
+            attrs++;
+        }
+        kernel_abi.put_u32(into, at + kernel_abi.GPIO_V2_LINE_CONFIG_NUM_ATTRS, attrs);
+    }
+
+    private def describe(offsets: _int64[]) : string {
+        if(sizeof(offsets) == 1) { return "" + offsets[0]; }
+        words := new string_builder();
+        for(i : _int64 = 0; i < sizeof(offsets); i++) {
+            if(i > 0) { words.append(", "); }
+            words.append("" + offsets[i]);
+        }
+        return words.build();
+    }
+
+    /** close the chip's file descriptor (lines already requested keep working through their own) */
+    def close() {
+        libc.close_quietly(fd_);
+        fd_ = -1;
+    }
+
+    override def to_string() : string? {
+        return name_ + " \"" + label_ + "\", " + lines_ + " lines (" + path_ + ")";
+    }
+}
+
+/** what the kernel knows about one line: `chip.line_info(offset)` */
+class gpio_line_info {
+    /** the line's name as the board names it ("GPIO17", "ID_SDA"), may be "" */
+    name : string;
+    /** who holds the line ("my-program", "led"), "" when nobody */
+    consumer : string;
+    /** the line's offset on its chip */
+    offset : _int64;
+    /** the GPIO_V2_LINE_FLAG_... bits */
+    flags : _int64;
+
+    gpio_line_info(info: _int8[]) {
+        name = kernel_abi.text_at(info, 0, kernel_abi.GPIO_MAX_NAME_SIZE);
+        consumer = kernel_abi.text_at(info, kernel_abi.GPIO_V2_LINE_INFO_CONSUMER, kernel_abi.GPIO_MAX_NAME_SIZE);
+        offset = kernel_abi.u32_at(info, kernel_abi.GPIO_V2_LINE_INFO_OFFSET);
+        flags = kernel_abi.u64_at(info, kernel_abi.GPIO_V2_LINE_INFO_FLAGS);
+    }
+
+    /** is the line held by somebody (a driver or a program)? */
+    def is_used() : bool { return (flags & kernel_abi.GPIO_V2_LINE_FLAG_USED) != 0; }
+    /** is it an output right now? */
+    def is_output() : bool { return (flags & kernel_abi.GPIO_V2_LINE_FLAG_OUTPUT) != 0; }
+    /** is it active-low? */
+    def is_active_low() : bool { return (flags & kernel_abi.GPIO_V2_LINE_FLAG_ACTIVE_LOW) != 0; }
+
+    /** the bias the flags say */
+    def bias() : gpio_bias {
+        if((flags & kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_UP) != 0) { return gpio_bias.pull_up; }
+        if((flags & kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN) != 0) { return gpio_bias.pull_down; }
+        if((flags & kernel_abi.GPIO_V2_LINE_FLAG_BIAS_DISABLED) != 0) { return gpio_bias.disabled; }
+        return gpio_bias.as_is;
+    }
+
+    /** the drive the flags say */
+    def drive() : gpio_drive {
+        if((flags & kernel_abi.GPIO_V2_LINE_FLAG_OPEN_DRAIN) != 0) { return gpio_drive.open_drain; }
+        if((flags & kernel_abi.GPIO_V2_LINE_FLAG_OPEN_SOURCE) != 0) { return gpio_drive.open_source; }
+        return gpio_drive.push_pull;
+    }
+
+    /** the edges the flags say are watched */
+    def edge() : gpio_edge {
+        rising_set : bool = (flags & kernel_abi.GPIO_V2_LINE_FLAG_EDGE_RISING) != 0;
+        falling_set : bool = (flags & kernel_abi.GPIO_V2_LINE_FLAG_EDGE_FALLING) != 0;
+        if(rising_set && falling_set) { return gpio_edge.both; }
+        if(rising_set) { return gpio_edge.rising; }
+        if(falling_set) { return gpio_edge.falling; }
+        return gpio_edge.none;
+    }
+
+    override def to_string() : string? {
+        words := new string_builder();
+        words.append("line " + offset);
+        if(name.size() > 0) { words.append(" \"" + name + "\""); }
+        if(is_output()) { words.append(" output"); } else { words.append(" input"); }
+        if(is_used()) { words.append(" used by \"" + consumer + "\""); }
+        return words.build();
+    }
+}
+
+/** one edge event the kernel reported on a line: which edge, when (the kernel's nanosecond clock), and the sequence numbers */
+class gpio_event {
+    /** rising or falling */
+    edge : gpio_edge;
+    /** when the edge happened, in nanoseconds of the monotonic clock (or the clock the line asked for) */
+    timestamp_ns : _int64;
+    /** the line's offset on its chip */
+    offset : _int64;
+    /** the event's number in the request's sequence */
+    seqno : _int64;
+    /** the event's number in this line's sequence */
+    line_seqno : _int64;
+
+    /** read off a struct gpio_v2_line_event at `at` */
+    gpio_event(bytes: _int8[], at: _int64) {
+        timestamp_ns = kernel_abi.u64_at(bytes, at);
+        id : _int64 = kernel_abi.u32_at(bytes, at + kernel_abi.GPIO_V2_LINE_EVENT_ID);
+        if(id == kernel_abi.GPIO_V2_LINE_EVENT_RISING_EDGE) { edge = gpio_edge.rising; } else { edge = gpio_edge.falling; }
+        offset = kernel_abi.u32_at(bytes, at + kernel_abi.GPIO_V2_LINE_EVENT_OFFSET);
+        seqno = kernel_abi.u32_at(bytes, at + kernel_abi.GPIO_V2_LINE_EVENT_SEQNO);
+        line_seqno = kernel_abi.u32_at(bytes, at + kernel_abi.GPIO_V2_LINE_EVENT_LINE_SEQNO);
+    }
+
+    /** an event made by hand (the mock pins, tests) */
+    gpio_event(edge: gpio_edge, timestamp_ns: _int64, offset: _int64) {
+        self->edge = edge;
+        self->timestamp_ns = timestamp_ns;
+        self->offset = offset;
+        seqno = 0;
+        line_seqno = 0;
+    }
+
+    /** true for a rising edge */
+    def is_rising() : bool { return edge == gpio_edge.rising; }
+
+    override def to_string() : string? {
+        return "" + edge + " edge on line " + offset + " at " + timestamp_ns + " ns";
+    }
+}
+
+/**
+ * One GPIO line, requested from a chip: python-periphery's GPIO class on the kernel's character device ABI v2.
+ *
+ *      chip := gpio_chip.for_board()!!;
+ *      light := new gpio_line(chip, 17, output);            // an output, low to begin with
+ *      light.write(true);
+ *      println(light.read());
+ *
+ *      sense := new gpio_line(chip, 27, input).bias(pull_up).edge(both).debounce(5000);
+ *      if(sense.poll(1.0)) {                                // an edge within a second?
+ *          ev := sense.read_event();                        // which edge, and the kernel's nanosecond timestamp
+ *      }
+ *
+ * The settings (edge, bias, drive, active_low, debounce, clock, consumer) are applied to the open line at once
+ * and return the line, so they chain. What the kernel refuses (an edge on an output, a drive on an input) is a
+ * hardware_exception with the kernel's reason. Reading the settings back asks the kernel (line_info), not a copy.
+ *
+ * For many lines read or written together in one call, see `lines`. python-periphery: GPIO; Go periph.io:
+ * gpio.PinIO; Java Pi4J: DigitalOutput / DigitalInput.
+ */
+class gpio_line {
+    private chip_ : gpio_chip;
+    private offset_ : _int64;
+    private fd_ : _int64 = -1;
+    private direction_ : gpio_direction;
+    private edge_ : gpio_edge = gpio_edge.none;
+    private bias_ : gpio_bias = gpio_bias.as_is;
+    private drive_ : gpio_drive = gpio_drive.push_pull;
+    private inverted_ : bool = false;
+    private debounce_us_ : _int64 = 0;
+    private clock_ : gpio_clock = gpio_clock.monotonic;
+    private consumer_ : string = "circuit";
+    private values : _int64[] = new _int64[2];                 // struct gpio_v2_line_values, reused by every read and write
+    private event_bytes : _int8[] = new _int8[kernel_abi.GPIO_V2_LINE_EVENT_SIZE];
+
+    /** request line `offset` of `chip` as `direction` */
+    gpio_line(chip: gpio_chip, offset: _int64, direction: gpio_direction) {
+        chip_ = chip;
+        offset_ = offset;
+        direction_ = direction;
+        request();
+    }
+
+    /** request line `offset` of `chip` as `direction` with a consumer label the kernel shows to others */
+    gpio_line(chip: gpio_chip, offset: _int64, direction: gpio_direction, consumer: string) {
+        chip_ = chip;
+        offset_ = offset;
+        direction_ = direction;
+        consumer_ = consumer;
+        request();
+    }
+
+    private def flags() : _int64 {
+        bits : _int64 = 0;
+        if(direction_ == gpio_direction.input) {
+            bits = kernel_abi.GPIO_V2_LINE_FLAG_INPUT;
+            if(edge_ == gpio_edge.rising || edge_ == gpio_edge.both) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_EDGE_RISING; }
+            if(edge_ == gpio_edge.falling || edge_ == gpio_edge.both) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_EDGE_FALLING; }
+            if(edge_ != gpio_edge.none && clock_ == gpio_clock.realtime) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_EVENT_CLOCK_REALTIME; }
+            if(edge_ != gpio_edge.none && clock_ == gpio_clock.hardware) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_EVENT_CLOCK_HTE; }
+        } else {
+            bits = kernel_abi.GPIO_V2_LINE_FLAG_OUTPUT;
+            if(drive_ == gpio_drive.open_drain) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_OPEN_DRAIN; }
+            if(drive_ == gpio_drive.open_source) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_OPEN_SOURCE; }
+        }
+        if(bias_ == gpio_bias.pull_up) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_UP; }
+        if(bias_ == gpio_bias.pull_down) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN; }
+        if(bias_ == gpio_bias.disabled) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_DISABLED; }
+        if(inverted_) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_ACTIVE_LOW; }
+        return bits;
+    }
+
+    private def initial_bits() : _int64 {
+        if(direction_ == gpio_direction.output_high) { return 1; }
+        return 0;
+    }
+
+    private def request() {
+        fd_ = chip_.request(new _int64[] { offset_ }, flags(), debounce_us_, initial_bits(), consumer_);
+        values[1] = 1;
+    }
+
+    /** push the current settings to the kernel (SET_CONFIG on the open request) */
+    private def apply() : self {
+        must_be_open();
+        chip_.reconfigure(fd_, flags(), debounce_us_, initial_bits(), direction_ == gpio_direction.output_low || direction_ == gpio_direction.output_high, "line " + offset_);
+        if(direction_ == gpio_direction.output_low || direction_ == gpio_direction.output_high) { direction_ = gpio_direction.output; }
+        return self;
+    }
+
+    private def must_be_open() {
+        if(fd_ < 0) { throw new illegal_state_exception("line " + offset_ + " of " + chip_.path() + " is closed"); }
+    }
+
+    // ---- settings, applied at once
+
+    /** make the line an input or an output (output_low / output_high also set its first value) */
+    def direction(wanted: gpio_direction) : self {
+        direction_ = wanted;
+        if(wanted != gpio_direction.input) { edge_ = gpio_edge.none; }
+        return apply();
+    }
+
+    /** which edges to report as events (inputs only; the kernel refuses it on an output) */
+    def edge(wanted: gpio_edge) : self {
+        edge_ = wanted;
+        return apply();
+    }
+
+    /** the pull resistor */
+    def bias(wanted: gpio_bias) : self {
+        bias_ = wanted;
+        return apply();
+    }
+
+    /** how an output drives the line (outputs only; the kernel refuses it on an input) */
+    def drive(wanted: gpio_drive) : self {
+        drive_ = wanted;
+        return apply();
+    }
+
+    /** the line's active state is physical low from now on: read() and write() speak in active terms */
+    def active_low() : self {
+        inverted_ = true;
+        return apply();
+    }
+
+    /** the line's active state is physical high (the default) */
+    def active_high() : self {
+        inverted_ = false;
+        return apply();
+    }
+
+    /** ask the kernel to debounce the input for `micros` microseconds (0: no debounce); inputs only */
+    def debounce(micros: _int64) : self {
+        if(micros < 0) { throw new illegal_argument_exception("a debounce period is 0 or more microseconds, not " + micros); }
+        debounce_us_ = micros;
+        return apply();
+    }
+
+    /** the clock that stamps events */
+    def clock(wanted: gpio_clock) : self {
+        clock_ = wanted;
+        return apply();
+    }
+
+    /** the consumer label the kernel shows for this line (needs a new request: the line is released and asked for again) */
+    def consumer(label: string) : self {
+        must_be_open();
+        consumer_ = label;
+        libc.close_quietly(fd_);
+        fd_ = -1;
+        request();
+        return self;
+    }
+
+    // ---- what the kernel says the line is
+
+    /** the line's offset on its chip */
+    def offset() : _int64 { return offset_; }
+
+    /** the chip the line belongs to */
+    def chip() : gpio_chip { return chip_; }
+
+    /** the request's file descriptor (read it for gpio_v2_line_event records, poll it); -1 when closed */
+    def fd() : _int64 { return fd_; }
+
+    /** is the line still requested? */
+    def is_open() : bool { return fd_ >= 0; }
+
+    /** the direction the kernel reports */
+    def direction() : gpio_direction {
+        if(chip_.line_info(offset_).is_output()) { return gpio_direction.output; }
+        return gpio_direction.input;
+    }
+
+    /** the edges the kernel reports as watched */
+    def edge() : gpio_edge { return chip_.line_info(offset_).edge(); }
+
+    /** the bias the kernel reports */
+    def bias() : gpio_bias { return chip_.line_info(offset_).bias(); }
+
+    /** the drive the kernel reports */
+    def drive() : gpio_drive { return chip_.line_info(offset_).drive(); }
+
+    /** is the line active-low, as the kernel reports? */
+    def is_active_low() : bool { return chip_.line_info(offset_).is_active_low(); }
+
+    /** the debounce period asked for, in microseconds */
+    def debounce_us() : _int64 { return debounce_us_; }
+
+    /** the event clock asked for */
+    def clock() : gpio_clock { return clock_; }
+
+    /** the consumer label */
+    def consumer() : string { return consumer_; }
+
+    /** the line's name as the board names it ("GPIO17"), "" when it has none */
+    def name() : string { return chip_.line_info(offset_).name; }
+
+    // ---- reading and writing
+
+    /** the line's state: true for active (high, unless active_low()) */
+    def read() : bool {
+        values[0] = 0;
+        values[1] = 1;
+        if(libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_GET_VALUES_IOCTL, values) < 0) {
+            throw libc.fail("reading line " + offset_);
+        }
+        return (values[0] & 1) != 0;
+    }
+
+    /** set the line (an output) active or inactive */
+    def write(active: bool) {
+        if(active) { values[0] = 1; } else { values[0] = 0; }
+        values[1] = 1;
+        if(libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL, values) < 0) {
+            throw libc.fail("writing line " + offset_);
+        }
+    }
+
+    /**
+     * Wait up to `timeout_seconds` for an edge event (0: only look; below 0: as long as it takes). True when one
+     * waits to be read with read_event(). Blocks the calling thread: on a fiber, prefer the device layer's events.
+     */
+    def poll(timeout_seconds: decimal) : bool {
+        ms : _int64 = -1;
+        if(timeout_seconds >= 0) { ms = (timeout_seconds * 1000) as _int64; }
+        answer : _int64 = libc.poll_one(fd_, kernel_abi.POLLIN | kernel_abi.POLLPRI, ms);
+        if(answer < 0) { throw libc.fail("polling line " + offset_); }
+        return answer != 0;
+    }
+
+    /** the next edge event (blocks until there is one; poll() first to know); the kernel refuses it on an output */
+    def read_event() : gpio_event {
+        got : _int64 = libc.read(fd_, event_bytes, kernel_abi.GPIO_V2_LINE_EVENT_SIZE);
+        if(got < 0) { throw libc.fail("reading an event of line " + offset_); }
+        if(got < kernel_abi.GPIO_V2_LINE_EVENT_SIZE) { throw new hardware_exception("reading an event of line " + offset_ + ": the kernel gave " + got + " bytes, not " + kernel_abi.GPIO_V2_LINE_EVENT_SIZE); }
+        return new gpio_event(event_bytes, 0);
+    }
+
+    /** release the line (an output keeps its last value until something else requests it) */
+    def close() {
+        libc.close_quietly(fd_);
+        fd_ = -1;
+    }
+
+    override def to_string() : string? {
+        return "line " + offset_ + " of " + chip_.name() + " (" + direction_ + ", fd " + fd_ + ")";
+    }
+}
+
+/**
+ * Up to 64 lines of one chip, read and written together in ONE ioctl: the fast path of the pin layer.
+ *
+ *      chip := gpio_chip.for_board()!!;
+ *      bus := new lines(chip, new _int64[] { 17, 27, 22, 23 }, output);
+ *      bus.write(5);                                    // bit i is line i: 0b0101, 17 and 22 high, 27 and 23 low
+ *      bus.write(2, 3);                                 // only the lines in the mask 0b0011: 17 low, 27 high
+ *      bits := bus.read();                              // every line in one call, bit i is line i
+ *
+ *      sense := new lines(chip, new _int64[] { 5, 6 }, input).bias(pull_up);
+ *      if(sense.is_high(1)) { ... }                     // reads all the lines, answers one
+ *
+ * The two 64-bit words the kernel wants (bits and mask) are allocated once and reused: write() and read() make no
+ * object, check nothing and do one system call. A line's position in the array is its bit. This is what a
+ * shift register, a bit-banged bus or a toggle benchmark wants. python-periphery has no equal; libgpiod's
+ * gpiod_line_request_set_values is the same call.
+ */
+class lines {
+    private chip_ : gpio_chip;
+    private offsets_ : _int64[];
+    private fd_ : _int64 = -1;
+    private direction_ : gpio_direction;
+    private bias_ : gpio_bias = gpio_bias.as_is;
+    private all_mask : _int64 = 0;
+    private values : _int64[] = new _int64[2];
+    private initial_bits : _int64 = 0;
+
+    /** request `offsets` of `chip`, all as `direction` (outputs start low) */
+    lines(chip: gpio_chip, offsets: _int64[], direction: gpio_direction) {
+        chip_ = chip;
+        offsets_ = offsets;
+        direction_ = direction;
+        if(direction == gpio_direction.output_high) { initial_bits = 0 - 1; }
+        for(i : _int64 = 0; i < sizeof(offsets); i++) { all_mask = all_mask | (1 << i); }
+        fd_ = chip.request(offsets, flags(), 0, initial_bits & all_mask, "circuit");
+        if(direction_ != gpio_direction.input) { direction_ = gpio_direction.output; }
+        values[1] = all_mask;
+    }
+
+    private def flags() : _int64 {
+        bits : _int64 = kernel_abi.GPIO_V2_LINE_FLAG_OUTPUT;
+        if(direction_ == gpio_direction.input) { bits = kernel_abi.GPIO_V2_LINE_FLAG_INPUT; }
+        if(bias_ == gpio_bias.pull_up) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_UP; }
+        if(bias_ == gpio_bias.pull_down) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN; }
+        if(bias_ == gpio_bias.disabled) { bits = bits | kernel_abi.GPIO_V2_LINE_FLAG_BIAS_DISABLED; }
+        return bits;
+    }
+
+    /** the pull resistor of every line */
+    def bias(wanted: gpio_bias) : self {
+        bias_ = wanted;
+        chip_.reconfigure(fd_, flags(), 0, 0, false, "" + sizeof(offsets_) + " lines");
+        return self;
+    }
+
+    /** how many lines */
+    def count() : _int64 { return sizeof(offsets_); }
+
+    /** the offsets, in bit order */
+    def offsets() : _int64[] { return offsets_; }
+
+    /** the request's file descriptor */
+    def fd() : _int64 { return fd_; }
+
+    /** every line at once: bit i of `bits` goes to line i. One ioctl, no checks. */
+    def write(bits: _int64) {
+        values[0] = bits;
+        values[1] = all_mask;
+        libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL, values);
+    }
+
+    /** the lines in `mask`: bit i of `bits` goes to line i where bit i of `mask` is set. One ioctl, no checks. */
+    def write(bits: _int64, mask: _int64) {
+        values[0] = bits;
+        values[1] = mask;
+        libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL, values);
+    }
+
+    /** one line, by its position: one ioctl with a one-bit mask */
+    def write_line(index: _int64, high: bool) {
+        if(high) { values[0] = 1 << index; } else { values[0] = 0; }
+        values[1] = 1 << index;
+        libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_SET_VALUES_IOCTL, values);
+    }
+
+    /** every line at once: bit i of the answer is line i. One ioctl, no checks; the bits are also kept for last_bits(). */
+    def read() : _int64 {
+        values[0] = 0;
+        values[1] = all_mask;
+        libc.ioctl(fd_, kernel_abi.GPIO_V2_LINE_GET_VALUES_IOCTL, values);
+        return values[0] & all_mask;
+    }
+
+    /** line `index` after reading every line (one ioctl) */
+    def is_high(index: _int64) : bool {
+        return (read() & (1 << index)) != 0;
+    }
+
+    /** the bits of the last read() or write(), without a system call */
+    def last_bits() : _int64 { return values[0] & all_mask; }
+
+    /** release the lines */
+    def close() {
+        libc.close_quietly(fd_);
+        fd_ = -1;
+    }
+
+    override def to_string() : string? {
+        return "" + sizeof(offsets_) + " lines of " + chip_.name() + " (" + direction_ + ")";
+    }
+}
