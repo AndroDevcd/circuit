@@ -18,7 +18,7 @@ import ( std.io, std.system )
 class kernel_led {
     private name_ : string;
     private path_ : string;
-    private max_ : _int64 = 1;
+    private max_ : long = 1;
 
     /** open `/sys/class/leds/<name>`; throws hardware_exception when there is no such LED */
     kernel_led(name: string) {
@@ -26,7 +26,7 @@ class kernel_led {
         path_ = "/sys/class/leds/" + name;
         if(!libc.exists(path_)) { throw new hardware_exception("opening LED " + name + ": " + path_ + " is not there (kernel_led.all() lists the names)"); }
         text := io_strings.trim(libc.read_small_file(path_ + "/max_brightness"));
-        if(io_strings.is_int(text)) { max_ = io_strings.parse_number(text) as _int64; }
+        if(io_strings.is_int(text)) { max_ = io_strings.parse_number(text) as long; }
     }
 
     /** the names of every LED the kernel has */
@@ -48,17 +48,17 @@ class kernel_led {
     def name() : string { return name_; }
 
     /** the brightest value the LED takes (1 for an LED that is only on or off) */
-    def max_brightness() : _int64 { return max_; }
+    def max_brightness() : long { return max_; }
 
     /** the brightness now, 0 to max_brightness() */
-    def brightness() : _int64 {
+    def brightness() : long {
         text := io_strings.trim(libc.read_small_file(path_ + "/brightness"));
-        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as _int64; }
+        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as long; }
         throw new hardware_exception("reading " + path_ + "/brightness: it holds \"" + text + "\"");
     }
 
     /** set the brightness, 0 to max_brightness() */
-    def brightness(value: _int64) : self {
+    def brightness(value: long) : self {
         if(value < 0 || value > max_) { throw new illegal_argument_exception("the brightness of " + name_ + " is 0 to " + max_ + ", not " + value); }
         write_attribute("brightness", "" + value);
         return self;

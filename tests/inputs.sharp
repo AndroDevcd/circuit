@@ -169,7 +169,7 @@ tests "circuit.inputs" {
             thread.sleep(350);
             expect_true(held.read() >= 2);
             p.drive_high();
-            count : _int64 = held.read();
+            count : long = held.read();
             thread.sleep(150);
             expect(held.read()).should_be(count);
             press.close();
@@ -283,18 +283,18 @@ tests "circuit.inputs" {
             b := pins.mock(21);
             knob := new rotary_encoder(20, 21).max_steps(4);
             seen := new list<string>();
-            for(i : _int64 = 0; i < 6; i++) { rotate_cw(a, b); seen.add("" + knob.steps()); }
+            for(i : long = 0; i < 6; i++) { rotate_cw(a, b); seen.add("" + knob.steps()); }
             expect(io_strings.join(seen, ",")).should_be("1,2,3,4,4,4");
             knob.close();
             round := new rotary_encoder(20, 21).max_steps(4).wrap();
             seen.clear();
-            for(i : _int64 = 0; i < 9; i++) { rotate_cw(a, b); seen.add("" + round.steps()); }
+            for(i : long = 0; i < 9; i++) { rotate_cw(a, b); seen.add("" + round.steps()); }
             expect(io_strings.join(seen, ",")).should_be("1,2,3,4,-4,-3,-2,-1,0");
             round.close();
             ranged := new rotary_encoder(20, 21).max_steps(4).threshold_steps(2, 4);
             expect(ranged.threshold_low_step()).should_be(2);
             wrong := new list<string>();
-            for(i : _int64 = 0; i < 4; i++) {
+            for(i : long = 0; i < 4; i++) {
                 rotate_cw(a, b);
                 if(ranged.is_active() != (2 <= ranged.steps() && ranged.steps() <= 4)) { wrong.add("at " + ranged.steps()); }
             }

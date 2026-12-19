@@ -16,7 +16,7 @@ import ( std.io, std.io.coroutines, std.sync, std.di, std.system, std.time )
  * seconds (0.01 by default) on a fiber:
  *
  *      light.source(sensor);                               // the LED shows the sensor
- *      light.source({ -> (decimal) return 1 - sensor.value(); });
+ *      light.source({ -> (double) return 1 - sensor.value(); });
  *      light.source(values.negated(sensor));               // the helpers of class `values`
  *      light.no_source();
  *
@@ -31,12 +31,12 @@ class device {
     protected rig_ : circuit? = null;
     protected kind_ : string = "device";
     private source_job : job? = null;
-    private source_delay_ : decimal = 0.01;
+    private source_delay_ : double = 0.01;
 
     /** the value: 0 / 1 for a digital device, 0 to 1 for PWM, -1 to 1 for a motor, servo or encoder */
-    def value() : decimal;
+    def value() : double;
     /** set the value (an input throws invalid_operation_exception) */
-    def set_value(value: decimal);
+    def set_value(value: double);
     /** is the device active (lit, pressed, running, in range ...)? */
     def is_active() : bool;
     /** take the pins and configure them: called once, by the circuit after check() or by ready() at construction */
@@ -90,19 +90,19 @@ class device {
     }
 
     /** the time the devices measure with, in seconds (the pin factory's clock) */
-    def ticks() : decimal { return circuit.pins().ticks(); }
+    def ticks() : double { return circuit.pins().ticks(); }
 
     // ---- sources
 
     /** follow `from`: every source_delay() seconds this device's value is set to from.value() */
     def source(from: device) : self {
-        return source({ -> (decimal) return from.value(); });
+        return source({ -> (double) return from.value(); });
     }
 
     /** follow `values`: every source_delay() seconds this device's value is set to what the function gives */
-    def source(values: ()(decimal)) : self {
+    def source(values: ()(double)) : self {
         no_source();
-        wait : decimal = source_delay_;
+        wait : double = source_delay_;
         source_job = launch({ ->
             while(!closed_) {
                 set_value(values());
@@ -123,18 +123,18 @@ class device {
     def has_source() : bool { return source_job != null; }
 
     /** the seconds between two readings of the source (0.01 by default) */
-    def source_delay() : decimal { return source_delay_; }
+    def source_delay() : double { return source_delay_; }
 
     /** set the seconds between two readings of the source */
-    def source_delay(seconds: decimal) : self {
+    def source_delay(seconds: double) : self {
         if(seconds < 0) { throw new illegal_argument_exception("source_delay is 0 or more seconds, not " + seconds); }
         source_delay_ = seconds;
         return self;
     }
 
     /** this device's value as a function, for another device's source() or the helpers of `values` */
-    def values() : ()(decimal) {
-        return { -> (decimal) return value(); };
+    def values() : ()(double) {
+        return { -> (double) return value(); };
     }
 
     override def to_string() : string? { return describe(); }
@@ -151,43 +151,43 @@ class device {
  */
 class values {
     /** 1 where `from` is 0 and 0 where it is not */
-    static def negated(from: device) : ()(decimal) {
-        return { -> (decimal) if(from.value() != 0) { return 0; } return 1; };
+    static def negated(from: device) : ()(double) {
+        return { -> (double) if(from.value() != 0) { return 0; } return 1; };
     }
 
     /** 1 - value: a dimmer the other way round */
-    static def inverted(from: device) : ()(decimal) {
-        return { -> (decimal) return 1 - from.value(); };
+    static def inverted(from: device) : ()(double) {
+        return { -> (double) return 1 - from.value(); };
     }
 
     /** the value 0 to 1 moved into `low` to `high` */
-    static def scaled(from: device, low: decimal, high: decimal) : ()(decimal) {
-        return { -> (decimal) return low + from.value() * (high - low); };
+    static def scaled(from: device, low: double, high: double) : ()(double) {
+        return { -> (double) return low + from.value() * (high - low); };
     }
 
     /** the value kept between `low` and `high` */
-    static def clamped(from: device, low: decimal, high: decimal) : ()(decimal) {
-        return { -> (decimal) v := from.value(); if(v < low) { return low; } if(v > high) { return high; } return v; };
+    static def clamped(from: device, low: double, high: double) : ()(double) {
+        return { -> (double) v := from.value(); if(v < low) { return low; } if(v > high) { return high; } return v; };
     }
 
     /** 1 when the value is at least `threshold`, else 0 */
-    static def booleanized(from: device, threshold: decimal) : ()(decimal) {
-        return { -> (decimal) if(from.value() >= threshold) { return 1; } return 0; };
+    static def booleanized(from: device, threshold: double) : ()(double) {
+        return { -> (double) if(from.value() >= threshold) { return 1; } return 0; };
     }
 
     /** 1 when both are active */
-    static def all_of(a: device, b: device) : ()(decimal) {
-        return { -> (decimal) if(a.is_active() && b.is_active()) { return 1; } return 0; };
+    static def all_of(a: device, b: device) : ()(double) {
+        return { -> (double) if(a.is_active() && b.is_active()) { return 1; } return 0; };
     }
 
     /** 1 when either is active */
-    static def any_of(a: device, b: device) : ()(decimal) {
-        return { -> (decimal) if(a.is_active() || b.is_active()) { return 1; } return 0; };
+    static def any_of(a: device, b: device) : ()(double) {
+        return { -> (double) if(a.is_active() || b.is_active()) { return 1; } return 0; };
     }
 
     /** the mean of the two values */
-    static def averaged(a: device, b: device) : ()(decimal) {
-        return { -> (decimal) return (a.value() + b.value()) / 2; };
+    static def averaged(a: device, b: device) : ()(double) {
+        return { -> (double) return (a.value() + b.value()) / 2; };
     }
 }
 
@@ -197,23 +197,23 @@ class values {
  * factory for the pin objects, configures them (configure_pin, each device's own) and releases them when it closes.
  */
 class gpio_device base device {
-    protected number_ : _int64;
+    protected number_ : long;
     protected pin_ : pin? = null;
     protected use_ : string = "output";
-    protected extra_pins : list<_int64> = new list<_int64>();
+    protected extra_pins : list<long> = new list<long>();
     /** makes the pin what this device wants (an output low, an input pulled up ...): each device sets it before ready() */
     protected configure_ : ()()? = null;
     /** what to do just before the pins are given back (stop a blink, PWM off) */
     protected before_close_ : ()()? = null;
 
-    gpio_device(number: _int64, use: string) {
+    gpio_device(number: long, use: string) {
         if(number < 0) { throw new illegal_argument_exception("a GPIO number is 0 or above, not " + number); }
         number_ = number;
         use_ = use;
     }
 
-    def value() : decimal;
-    def set_value(value: decimal);
+    def value() : double;
+    def set_value(value: double);
     def is_active() : bool;
 
     /** configure the pin the way this device wants it */
@@ -229,7 +229,7 @@ class gpio_device base device {
     override def describe() : string { return kind_ + " on GPIO" + number_; }
 
     /** the GPIO number */
-    def number() : _int64 { return number_; }
+    def number() : long { return number_; }
 
     /** the pin, once the device is open */
     def pin() : pin {
@@ -240,7 +240,7 @@ class gpio_device base device {
     override def open_pins() {
         maker := circuit.pins();
         maker.reserve(number_, describe());
-        taken := new list<_int64>();
+        taken := new list<long>();
         try {
             foreach(extra in extra_pins) { maker.reserve(extra, describe()); taken.add(extra); }
             pin_ = maker.pin(number_);
@@ -281,8 +281,8 @@ class device_events {
     private when_deactivated_ : ()()? = null;
     private active_gate : event = new event();
     private inactive_gate : event = new event();
-    private last_active : _int64 = -1;           // -1: not known yet
-    private last_changed : decimal = 0;
+    private last_active : long = -1;           // -1: not known yet
+    private last_changed : double = 0;
     /** called after when_activated (the hold machinery hangs here) */
     on_activated : ()()? = null;
     /** called after when_deactivated */
@@ -292,7 +292,7 @@ class device_events {
     }
 
     /** forget the state: the next fire() sets the gates without calling anybody */
-    def reset(now: decimal) {
+    def reset(now: double) {
         last_active = -1;
         last_changed = now;
         active_gate = new event();
@@ -304,8 +304,8 @@ class device_events {
     def has_handlers() : bool { return when_activated_ != null || when_deactivated_ != null; }
 
     /** the state is `active` as of `now`: set the gates, and call the handlers when it changed */
-    def fire(now: decimal, active: bool) {
-        was : _int64 = last_active;
+    def fire(now: double, active: bool) {
+        was : long = last_active;
         if(active) { last_active = 1; } else { last_active = 0; }
         if(was < 0) {
             if(active) { active_gate.fire(); } else { inactive_gate.fire(); }
@@ -327,27 +327,27 @@ class device_events {
     }
 
     /** wait until active, at most `timeout_seconds` (below 0: as long as it takes); true when it is */
-    def wait_for_active(timeout_seconds: decimal) : bool {
+    def wait_for_active(timeout_seconds: double) : bool {
         gate := active_gate;
         if(timeout_seconds < 0) { gate.wait(); return true; }
         return gate.wait_for(timeout_seconds * 1000);
     }
 
     /** wait until inactive */
-    def wait_for_inactive(timeout_seconds: decimal) : bool {
+    def wait_for_inactive(timeout_seconds: double) : bool {
         gate := inactive_gate;
         if(timeout_seconds < 0) { gate.wait(); return true; }
         return gate.wait_for(timeout_seconds * 1000);
     }
 
     /** seconds active so far, or null when not active */
-    def active_time(now: decimal) : decimal? {
+    def active_time(now: double) : double? {
         if(last_active == 1) { return now - last_changed; }
         return null;
     }
 
     /** seconds inactive so far, or null when active */
-    def inactive_time(now: decimal) : decimal? {
+    def inactive_time(now: double) : double? {
         if(last_active == 0) { return now - last_changed; }
         return null;
     }

@@ -18,21 +18,21 @@ import ( std.io, std.io.coroutines, std.c, std.system )
 class kernel_pin base pin {
     private maker : kernel_pin_factory;
     private chip : gpio_chip;
-    private number_ : _int64;
+    private number_ : long;
     private line : gpio_line? = null;
     private function_ : gpio_direction = gpio_direction.input;
     private pull_ : pin_pull = pin_pull.floating;
     private edges_ : gpio_edge = gpio_edge.both;
-    private bounce_ : decimal = 0;
-    private frequency_ : decimal = 0;
-    private duty : decimal = 0;
-    private handler : (decimal, decimal)()? = null;
+    private bounce_ : double = 0;
+    private frequency_ : double = 0;
+    private duty : double = 0;
+    private handler : (double, double)()? = null;
     private soft_pwm : software_pwm? = null;
     private hard_pwm : pwm_channel? = null;
     private last_event_ : gpio_event? = null;
     private watched : bool = false;
 
-    kernel_pin(maker: kernel_pin_factory, chip: gpio_chip, number: _int64) {
+    kernel_pin(maker: kernel_pin_factory, chip: gpio_chip, number: long) {
         self->maker = maker;
         self->chip = chip;
         number_ = number;
@@ -50,7 +50,7 @@ class kernel_pin base pin {
     }
 
     override def name() : string { return "GPIO" + number_; }
-    override def number() : _int64 { return number_; }
+    override def number() : long { return number_; }
     override def function() : gpio_direction { return function_; }
 
     override def set_function(wanted: gpio_direction) {
@@ -69,13 +69,13 @@ class kernel_pin base pin {
         }
     }
 
-    override def state() : decimal {
+    override def state() : double {
         if(frequency_ > 0) { return duty; }
         if(the_line().read()) { return 1; }
         return 0;
     }
 
-    override def set_state(value: decimal) {
+    override def set_state(value: double) {
         if(function_ != gpio_direction.output) { throw new pin_exception("cannot set the state of GPIO" + number_ + ": it is an input"); }
         if(frequency_ > 0) {
             if(value < 0 || value > 1) { throw new illegal_argument_exception("a PWM state is 0 to 1, not " + value); }
@@ -101,9 +101,9 @@ class kernel_pin base pin {
         else { the_line().bias(gpio_bias.disabled); }
     }
 
-    override def frequency() : decimal { return frequency_; }
+    override def frequency() : double { return frequency_; }
 
-    override def set_frequency(hz: decimal) {
+    override def set_frequency(hz: double) {
         if(hz < 0) { throw new illegal_argument_exception("a PWM frequency is 0 (off) or above, not " + hz); }
         if(hz == 0) {
             stop_pwm();
@@ -145,12 +145,12 @@ class kernel_pin base pin {
 
     override def supports_pwm() : bool { return true; }
 
-    override def bounce() : decimal { return bounce_; }
+    override def bounce() : double { return bounce_; }
 
-    override def set_bounce(seconds: decimal) {
+    override def set_bounce(seconds: double) {
         if(seconds < 0) { throw new illegal_argument_exception("a bounce time is 0 or more seconds, not " + seconds); }
         bounce_ = seconds;
-        if(function_ == gpio_direction.input) { the_line().debounce((seconds * 1000000) as _int64); }
+        if(function_ == gpio_direction.input) { the_line().debounce((seconds * 1000000) as long); }
     }
 
     override def edges() : gpio_edge { return edges_; }
@@ -166,9 +166,9 @@ class kernel_pin base pin {
         the_line().edge(edges_);
     }
 
-    override def when_changed() : (decimal, decimal)()? { return handler; }
+    override def when_changed() : (double, double)()? { return handler; }
 
-    override def set_when_changed(handler: (decimal, decimal)()?) {
+    override def set_when_changed(handler: (double, double)()?) {
         self->handler = handler;
         if(function_ != gpio_direction.input) { return; }
         apply_edges();
@@ -177,7 +177,7 @@ class kernel_pin base pin {
     }
 
     /** the request's file descriptor the event pump polls */
-    def event_fd() : _int64 {
+    def event_fd() : long {
         with(line) as open { return open.fd(); }
         return -1;
     }
@@ -186,7 +186,7 @@ class kernel_pin base pin {
     def deliver(event: gpio_event) {
         last_event_ = event;
         with(handler) as h {
-            state : decimal = 0;
+            state : double = 0;
             if(event.is_rising()) { state = 1; }
             h(event.timestamp_ns / 1000000000.0, state);
         }
@@ -214,14 +214,14 @@ class kernel_pin base pin {
  */
 class software_pwm {
     /** the frequency in Hz; may be changed while running */
-    frequency : decimal;
+    frequency : double;
     /** the duty cycle 0 to 1; may be changed while running */
-    duty : decimal = 0;
+    duty : double = 0;
     private line : gpio_line;
     private running : atomic_bool = new atomic_bool();
     private worker : thread? = null;
 
-    software_pwm(line: gpio_line, frequency: decimal) {
+    software_pwm(line: gpio_line, frequency: double) {
         self->line = line;
         self->frequency = frequency;
     }
@@ -236,9 +236,9 @@ class software_pwm {
 
     private def run() {
         while(running.read()) {
-            period_us : decimal = 1000000 / frequency;
-            on_us : _int64 = (period_us * duty) as _int64;
-            off_us : _int64 = (period_us as _int64) - on_us;
+            period_us : double = 1000000 / frequency;
+            on_us : long = (period_us * duty) as long;
+            off_us : long = (period_us as long) - on_us;
             if(on_us > 0) {
                 line.write(true);
                 thread.sleep_micros(on_us);
@@ -268,7 +268,7 @@ class software_pwm {
 class pin_events {
     private static watched : list<kernel_pin> = new list<kernel_pin>();
     private static guard : string = "pin events";
-    private static version : _int64 = 0;
+    private static version : long = 0;
     private static pump : job? = null;
 
     /** watch `p` (poll its fd, deliver its events) */
@@ -289,45 +289,45 @@ class pin_events {
     }
 
     /** how many pins are watched */
-    static def count() : _int64 {
+    static def count() : long {
         lock(guard) { return watched.size(); }
     }
 
     private static def run() {
         pins := new list<kernel_pin>();
-        seen : _int64 = -1;
-        records := new _int8[kernel_abi.POLLFD_SIZE];
-        events := new _int8[kernel_abi.GPIO_V2_LINE_EVENT_SIZE * 16];
+        seen : long = -1;
+        records := new char[kernel_abi.POLLFD_SIZE];
+        events := new char[kernel_abi.GPIO_V2_LINE_EVENT_SIZE * 16];
         while(true) {
             lock(guard) {
                 if(version != seen) {
                     seen = version;
                     pins.clear();
                     foreach(p in watched) { pins.add(p); }
-                    if(sizeof(records) < pins.size() * kernel_abi.POLLFD_SIZE) { records = new _int8[pins.size() * kernel_abi.POLLFD_SIZE]; }
+                    if(sizeof(records) < pins.size() * kernel_abi.POLLFD_SIZE) { records = new char[pins.size() * kernel_abi.POLLFD_SIZE]; }
                 }
                 if(pins.size() == 0) {
                     pump = null;
                     return;
                 }
             }
-            count : _int64 = pins.size();
-            for(i : _int64 = 0; i < count; i++) {
-                at : _int64 = i * kernel_abi.POLLFD_SIZE;
+            count : long = pins.size();
+            for(i : long = 0; i < count; i++) {
+                at : long = i * kernel_abi.POLLFD_SIZE;
                 kernel_abi.put_u32(records, at, pins.at(i).event_fd());
                 kernel_abi.put_u16(records, at + 4, kernel_abi.POLLIN | kernel_abi.POLLPRI);
                 kernel_abi.put_u16(records, at + 6, 0);
             }
-            ready : _int64 = libc.poll(records, count, 20);
+            ready : long = libc.poll(records, count, 20);
             if(ready <= 0) { continue; }
-            for(i : _int64 = 0; i < count; i++) {
-                answered : _int64 = kernel_abi.u16_at(records, i * kernel_abi.POLLFD_SIZE + 6);
+            for(i : long = 0; i < count; i++) {
+                answered : long = kernel_abi.u16_at(records, i * kernel_abi.POLLFD_SIZE + 6);
                 if(answered == 0) { continue; }
                 p := pins.at(i);
-                fd : _int64 = p.event_fd();
+                fd : long = p.event_fd();
                 if(fd < 0) { continue; }
-                got : _int64 = libc.read(fd, events, sizeof(events));
-                for(at : _int64 = 0; at + kernel_abi.GPIO_V2_LINE_EVENT_SIZE <= got; at += kernel_abi.GPIO_V2_LINE_EVENT_SIZE) {
+                got : long = libc.read(fd as int, events, sizeof(events));
+                for(at : long = 0; at + kernel_abi.GPIO_V2_LINE_EVENT_SIZE <= got; at += kernel_abi.GPIO_V2_LINE_EVENT_SIZE) {
                     try {
                         p.deliver(new gpio_event(events, at));
                     } catch(failure: throwable) {
@@ -349,12 +349,12 @@ class pin_events {
 class kernel_pin_factory : pin_factory {
     private chip_ : gpio_chip? = null;
     private chip_wanted : string = "";
-    private pins : dictionary<_int64, kernel_pin> = new dictionary<_int64, kernel_pin>();
+    private pins : dictionary<long, kernel_pin> = new dictionary<long, kernel_pin>();
     private registry : pin_registry = new pin_registry();
     private board_ : board? = null;
     private guard : string = "kernel pins";
-    private pwm_map : dictionary<_int64, _int64> = new dictionary<_int64, _int64>();
-    private pwm_chip_number : _int64 = -1;
+    private pwm_map : dictionary<long, long> = new dictionary<long, long>();
+    private pwm_chip_number : long = -1;
     private pwm_looked : bool = false;
 
     /** use the chip with this label ("pinctrl-rp1"), name ("gpiochip4") or path ("/dev/gpiochip4") for every pin from now on */
@@ -401,7 +401,7 @@ class kernel_pin_factory : pin_factory {
         return "";
     }
 
-    override def pin(number: _int64) : pin {
+    override def pin(number: long) : pin {
         lock(guard) {
             if(pins.contains_key(number)) { return pins[number]; }
             made := new kernel_pin(self, chip(), number);
@@ -411,14 +411,14 @@ class kernel_pin_factory : pin_factory {
     }
 
     override def pin_named(name: string) : pin {
-        number : _int64 = board().gpio_of(name);
+        number : long = board().gpio_of(name);
         if(number < 0) { throw new illegal_argument_exception("\"" + name + "\" names no pin (GPIO17, 17, BOARD11 and J8:11 do)"); }
         return pin(number);
     }
 
-    override def reserve(number: _int64, owner: string) { registry.reserve(number, owner); }
+    override def reserve(number: long, owner: string) { registry.reserve(number, owner); }
 
-    override def release(number: _int64) {
+    override def release(number: long) {
         registry.release(number);
         lock(guard) {
             if(pins.contains_key(number)) {
@@ -428,9 +428,9 @@ class kernel_pin_factory : pin_factory {
         }
     }
 
-    override def holder(number: _int64) : string { return registry.holder(number); }
+    override def holder(number: long) : string { return registry.holder(number); }
 
-    override def ticks() : decimal { return nano_time().value / 1000000000.0; }
+    override def ticks() : double { return nano_time() / 1000000000.0; }
 
     override def board() : board {
         with(board_) as known { return known; }
@@ -439,9 +439,9 @@ class kernel_pin_factory : pin_factory {
         return detected;
     }
 
-    override def has_i2c_bus(bus: _int64) : bool { return libc.exists("/dev/i2c-" + bus); }
+    override def has_i2c_bus(bus: long) : bool { return libc.exists("/dev/i2c-" + bus); }
 
-    override def i2c_answers(bus: _int64, address: _int64) : bool {
+    override def i2c_answers(bus: long, address: long) : bool {
         if(!has_i2c_bus(bus)) { return false; }
         try {
             opened := new i2c_bus(bus);
@@ -473,7 +473,7 @@ class kernel_pin_factory : pin_factory {
      * On a Pi the channel is found from the pwm chips present: four channels (the RP1) map GPIO 12, 13, 18, 19 to
      * 0, 1, 2, 3; two channels (the pwm-2chan overlay on a BCM283x) map 12 and 18 to 0, 13 and 19 to 1.
      */
-    def hardware_pwm(number: _int64) : pwm_channel? {
+    def hardware_pwm(number: long) : pwm_channel? {
         if(!board().has_hardware_pwm(number)) { return null; }
         lock(guard) {
             if(!pwm_looked) {

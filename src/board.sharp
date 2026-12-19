@@ -24,7 +24,7 @@ class board {
     /** the model as the device tree names it, or the name given */
     model : string;
     /** how many GPIO lines the chip has (54 on a BCM2835/2837 and the RP1, 58 on a BCM2711) */
-    gpio_count : _int64;
+    gpio_count : long;
     /** is this a Raspberry Pi? (then the header map, the PWM pins and the bus pins are known) */
     is_pi : bool = false;
     /** the labels the board's GPIO chip may carry; empty for a board whose chip is not known */
@@ -42,10 +42,10 @@ class board {
     /** the path of the header UART when it is there, else "" */
     uart0_path : string = "";
 
-    private header : _int64[] = new _int64[0];       // by GPIO number: the physical pin, 0 when not on the header
-    private pwm_pins : _int64[] = new _int64[0];
+    private header : long[] = new long[0];       // by GPIO number: the physical pin, 0 when not on the header
+    private pwm_pins : long[] = new long[0];
 
-    private board(model: string, gpio_count: _int64) {
+    private board(model: string, gpio_count: long) {
         self->model = model;
         self->gpio_count = gpio_count;
     }
@@ -53,8 +53,8 @@ class board {
     // ---- the maps (gpiozero pins/data.py: PLUS_J8 / PI4_J8 / PI5_J8, REV1_P1, REV2_P1)
 
     /** GPIO number -> physical pin of the 40-pin J8 header (Pi B+, A+, Zero, 2, 3, 4, 5, 400, 500, the compute modules' IO boards) */
-    private static def j8() : _int64[] {
-        map := new _int64[58];
+    private static def j8() : long[] {
+        map := new long[58];
         map[2] = 3;   map[3] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[27] = 13;
         map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
         map[7] = 26;  map[0] = 27;  map[1] = 28;  map[5] = 29;  map[6] = 31;  map[12] = 32; map[13] = 33; map[19] = 35;
@@ -63,8 +63,8 @@ class board {
     }
 
     /** the 26-pin P1 header of the first Model B (revision 1: GPIO 0, 1 and 21 where later boards have 2, 3 and 27) */
-    private static def p1_rev1() : _int64[] {
-        map := new _int64[54];
+    private static def p1_rev1() : long[] {
+        map := new long[54];
         map[0] = 3;   map[1] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[21] = 13;
         map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
         map[7] = 26;
@@ -72,8 +72,8 @@ class board {
     }
 
     /** the 26-pin P1 header of revision 2 boards (Model A and B, 2012-2013), with the P5 header's GPIO 28 to 31 */
-    private static def p1_rev2() : _int64[] {
-        map := new _int64[54];
+    private static def p1_rev2() : long[] {
+        map := new long[54];
         map[2] = 3;   map[3] = 5;   map[4] = 7;   map[14] = 8;  map[15] = 10; map[17] = 11; map[18] = 12; map[27] = 13;
         map[22] = 15; map[23] = 16; map[24] = 18; map[10] = 19; map[9] = 21;  map[25] = 22; map[11] = 23; map[8] = 24;
         map[7] = 26;
@@ -83,12 +83,12 @@ class board {
 
     /** a 40-pin Raspberry Pi: `family` is "rp1" (Pi 5, 500, CM5), "bcm2711" (Pi 4, 400, CM4) or "bcm2835" (everything before) */
     static def pi_40(model: string, family: string) : board {
-        count : _int64 = 54;
+        count : long = 54;
         if(family == "bcm2711") { count = 58; }
         made := new board(model, count);
         made.is_pi = true;
         made.header = j8();
-        made.pwm_pins = new _int64[] { 12, 13, 18, 19 };
+        made.pwm_pins = new long[] { 12, 13, 18, 19 };
         if(family == "rp1") { made.chip_labels.add("pinctrl-rp1"); made.chip_labels.add("pinctrl-bcm2712"); }
         else if(family == "bcm2711") { made.chip_labels.add("pinctrl-bcm2711"); }
         else { made.chip_labels.add("pinctrl-bcm2835"); made.chip_labels.add("pinctrl-bcm2837"); }
@@ -96,17 +96,17 @@ class board {
     }
 
     /** the original 26-pin Raspberry Pi, revision 1 or 2 */
-    static def pi_26(model: string, revision: _int64) : board {
+    static def pi_26(model: string, revision: long) : board {
         made := new board(model, 54);
         made.is_pi = true;
         if(revision == 1) { made.header = p1_rev1(); } else { made.header = p1_rev2(); }
-        made.pwm_pins = new _int64[] { 18 };
+        made.pwm_pins = new long[] { 18 };
         made.chip_labels.add("pinctrl-bcm2835");
         return made;
     }
 
     /** a board this package has no map for: every line 0 to gpio_count - 1 is allowed, nothing is known about buses or PWM */
-    static def generic(model: string, gpio_count: _int64) : board {
+    static def generic(model: string, gpio_count: long) : board {
         return new board(model, gpio_count);
     }
 
@@ -133,7 +133,7 @@ class board {
         if(model.size() > 0) {
             // the kernel ends the text with a 0 byte
             clean := new string_builder();
-            for(i : _int64 = 0; i < model.size(); i++) { if(model.data[i] != 0) { clean.append(model.data[i]); } }
+            for(i : long = 0; i < model.size(); i++) { if(model.data[i] != 0) { clean.append(model.data[i]); } }
             found = named(clean.build());
         }
         if(libc.is_linux()) {
@@ -151,34 +151,34 @@ class board {
     // ---- questions
 
     /** is `gpio` a line of the chip (and on a Pi, on the header)? */
-    def is_on_header(gpio: _int64) : bool {
+    def is_on_header(gpio: long) : bool {
         if(gpio < 0 || gpio >= gpio_count) { return false; }
         if(!is_pi) { return true; }
         return header[gpio] != 0;
     }
 
     /** the physical pin of GPIO `gpio` on the header (J8 / P1), 0 when it is not on one; 100 + pin for the P5 header of a revision 2 board */
-    def header_pin(gpio: _int64) : _int64 {
+    def header_pin(gpio: long) : long {
         if(gpio < 0 || gpio >= sizeof(header)) { return 0; }
         return header[gpio];
     }
 
     /** does GPIO `gpio` have a pull-up resistor soldered on (GPIO 2 and 3 on every Pi, for I2C)? Then it cannot be pulled down. */
-    def has_fixed_pull_up(gpio: _int64) : bool {
+    def has_fixed_pull_up(gpio: long) : bool {
         return is_pi && (gpio == 2 || gpio == 3);
     }
 
     /** does GPIO `gpio` have a hardware PWM channel? */
-    def has_hardware_pwm(gpio: _int64) : bool {
+    def has_hardware_pwm(gpio: long) : bool {
         foreach(p in pwm_pins) { if(p == gpio) { return true; } }
         return false;
     }
 
     /** the GPIO numbers with hardware PWM */
-    def hardware_pwm_pins() : _int64[] { return pwm_pins; }
+    def hardware_pwm_pins() : long[] { return pwm_pins; }
 
     /** the bus and signal GPIO `gpio` carries when that bus is switched on ("I2C1 SDA", "SPI0 MOSI", "UART0 TXD"), "" when the pin is free for GPIO */
-    def bus_owner(gpio: _int64) : string {
+    def bus_owner(gpio: long) : string {
         if(!is_pi) { return ""; }
         if(i2c1_enabled) {
             if(gpio == 2) { return "I2C1 SDA"; }
@@ -207,23 +207,23 @@ class board {
     }
 
     /** the name of GPIO `gpio` as the board writes it ("GPIO17") */
-    def pin_name(gpio: _int64) : string { return "GPIO" + gpio; }
+    def pin_name(gpio: long) : string { return "GPIO" + gpio; }
 
     /** the GPIO number of a name: "GPIO17" / "17" (the SoC's number), "BOARD11" / "J8:11" (a physical pin); -1 when the name says nothing */
-    def gpio_of(name: string) : _int64 {
+    def gpio_of(name: string) : long {
         text := io_strings.to_upper(io_strings.trim(name));
         if(io_strings.starts_with(text, "GPIO")) { text = io_strings.slice_from(text, 4); }
         else if(io_strings.starts_with(text, "BOARD")) { return gpio_at_header(io_strings.slice_from(text, 5)); }
         else if(io_strings.starts_with(text, "J8:")) { return gpio_at_header(io_strings.slice_from(text, 3)); }
         else if(io_strings.starts_with(text, "P1:")) { return gpio_at_header(io_strings.slice_from(text, 3)); }
-        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as _int64; }
+        if(io_strings.is_int(text)) { return io_strings.parse_number(text) as long; }
         return -1;
     }
 
-    private def gpio_at_header(number_text: string) : _int64 {
+    private def gpio_at_header(number_text: string) : long {
         if(!io_strings.is_int(number_text)) { return -1; }
-        wanted : _int64 = io_strings.parse_number(number_text) as _int64;
-        for(gpio : _int64 = 0; gpio < sizeof(header); gpio++) {
+        wanted : long = io_strings.parse_number(number_text) as long;
+        for(gpio : long = 0; gpio < sizeof(header); gpio++) {
             if(header[gpio] == wanted) { return gpio; }
         }
         return -1;

@@ -20,14 +20,14 @@ enum pwm_polarity { normal, inversed }
  * Everything else here is a text file written or read.
  */
 class pwm_channel {
-    private chip_ : _int64;
-    private channel_ : _int64;
+    private chip_ : long;
+    private channel_ : long;
     private path_ : string;
-    private period_ns_ : _int64 = 0;
+    private period_ns_ : long = 0;
     private closed : bool = false;
 
     /** export channel `channel` of `/sys/class/pwm/pwmchip<chip>` and read its period; throws hardware_exception when the chip or channel is not there */
-    pwm_channel(chip: _int64, channel: _int64) {
+    pwm_channel(chip: long, channel: long) {
         chip_ = chip;
         channel_ = channel;
         chip_path := "/sys/class/pwm/pwmchip" + chip;
@@ -42,7 +42,7 @@ class pwm_channel {
         }
         // udev applies its rules after the export; wait up to a second for the channel's files to be ours
         exported : bool = false;
-        for(tries : _int64 = 0; tries < 10 && !exported; tries++) {
+        for(tries : long = 0; tries < 10 && !exported; tries++) {
             if(libc.exists(path_ + "/period")) {
                 try {
                     new file(path_ + "/period").read_text();
@@ -80,26 +80,26 @@ class pwm_channel {
         }
     }
 
-    private def read_number(name: string) : _int64 {
+    private def read_number(name: string) : long {
         text := read_attribute(name);
         if(!io_strings.is_int(text)) { throw new hardware_exception(attribute(name) + " holds \"" + text + "\", not a number"); }
-        return io_strings.parse_number(text) as _int64;
+        return io_strings.parse_number(text) as long;
     }
 
     /** the chip's number */
-    def chip() : _int64 { return chip_; }
+    def chip() : long { return chip_; }
 
     /** the channel's number on its chip */
-    def channel() : _int64 { return channel_; }
+    def channel() : long { return channel_; }
 
     /** the channel's sysfs path */
     def path() : string { return path_; }
 
     /** the period in nanoseconds, as set (read from the kernel at open) */
-    def period_ns() : _int64 { return period_ns_; }
+    def period_ns() : long { return period_ns_; }
 
     /** set the period in nanoseconds; a duty cycle longer than the new period is lowered first */
-    def period_ns(nanos: _int64) : self {
+    def period_ns(nanos: long) : self {
         if(nanos <= 0) { throw new illegal_argument_exception("a PWM period is above 0 ns, not " + nanos); }
         if(duty_cycle_ns() > nanos) { write_attribute("duty_cycle", "0"); }
         write_attribute("period", "" + nanos);
@@ -108,43 +108,43 @@ class pwm_channel {
     }
 
     /** the period in seconds */
-    def period() : decimal { return period_ns_ / 1000000000.0; }
+    def period() : double { return period_ns_ / 1000000000.0; }
 
     /** set the period in seconds */
-    def period(seconds: decimal) : self { return period_ns((seconds * 1000000000) as _int64); }
+    def period(seconds: double) : self { return period_ns((seconds * 1000000000) as long); }
 
     /** the frequency in Hz */
-    def frequency() : decimal {
+    def frequency() : double {
         if(period_ns_ == 0) { return 0; }
         return 1000000000.0 / period_ns_;
     }
 
     /** set the frequency in Hz */
-    def frequency(hz: decimal) : self {
+    def frequency(hz: double) : self {
         if(hz <= 0) { throw new illegal_argument_exception("a PWM frequency is above 0 Hz, not " + hz); }
-        return period_ns((1000000000.0 / hz) as _int64);
+        return period_ns((1000000000.0 / hz) as long);
     }
 
     /** the duty cycle in nanoseconds, from the kernel */
-    def duty_cycle_ns() : _int64 { return read_number("duty_cycle"); }
+    def duty_cycle_ns() : long { return read_number("duty_cycle"); }
 
     /** set the duty cycle in nanoseconds */
-    def duty_cycle_ns(nanos: _int64) : self {
+    def duty_cycle_ns(nanos: long) : self {
         if(nanos < 0) { throw new illegal_argument_exception("a PWM duty cycle is 0 ns or more, not " + nanos); }
         write_attribute("duty_cycle", "" + nanos);
         return self;
     }
 
     /** the duty cycle as a ratio, 0 to 1 */
-    def duty_cycle() : decimal {
+    def duty_cycle() : double {
         if(period_ns_ == 0) { return 0; }
-        return duty_cycle_ns() / (period_ns_ as decimal);
+        return duty_cycle_ns() / (period_ns_ as double);
     }
 
     /** set the duty cycle as a ratio, 0 to 1 (one file write: the period is cached) */
-    def duty_cycle(ratio: decimal) : self {
+    def duty_cycle(ratio: double) : self {
         if(ratio < 0 || ratio > 1) { throw new illegal_argument_exception("a PWM duty cycle is 0 to 1, not " + ratio); }
-        return duty_cycle_ns((ratio * period_ns_) as _int64);
+        return duty_cycle_ns((ratio * period_ns_) as long);
     }
 
     /** the polarity */
@@ -184,11 +184,11 @@ class pwm_channel {
 /** what the kernel knows about a PWM chip: `pwm_chip.all()` */
 class pwm_chip {
     /** the chip's number (pwmchipN) */
-    number : _int64;
+    number : long;
     /** how many channels it has (npwm) */
-    channels : _int64;
+    channels : long;
 
-    pwm_chip(number: _int64, channels: _int64) {
+    pwm_chip(number: long, channels: long) {
         self->number = number;
         self->channels = channels;
     }
@@ -197,12 +197,12 @@ class pwm_chip {
     static def all() : list<pwm_chip> {
         found := new list<pwm_chip>();
         if(!libc.is_linux()) { return found; }
-        for(n : _int64 = 0; n < 32; n++) {
+        for(n : long = 0; n < 32; n++) {
             path := "/sys/class/pwm/pwmchip" + n;
             if(!libc.exists(path)) { continue; }
             count := io_strings.trim(libc.read_small_file(path + "/npwm"));
-            channels : _int64 = 0;
-            if(io_strings.is_int(count)) { channels = io_strings.parse_number(count) as _int64; }
+            channels : long = 0;
+            if(io_strings.is_int(count)) { channels = io_strings.parse_number(count) as long; }
             found.add(new pwm_chip(n, channels));
         }
         return found;

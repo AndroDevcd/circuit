@@ -116,68 +116,68 @@ class circuit {
     // ---- the devices, each made as a member of this circuit
 
     /** an LED on `pin` */
-    def led(pin: _int64) : led { enter(); try { made := new circuit#led(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def led(pin: long) : led { enter(); try { made := new circuit#led(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a dimmable LED on `pin` */
-    def pwm_led(pin: _int64) : pwm_led { enter(); try { made := new circuit#pwm_led(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def pwm_led(pin: long) : pwm_led { enter(); try { made := new circuit#pwm_led(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** an RGB LED on three pins */
-    def rgb_led(red: _int64, green: _int64, blue: _int64) : rgb_led { enter(); try { made := new circuit#rgb_led(red, green, blue); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def rgb_led(red: long, green: long, blue: long) : rgb_led { enter(); try { made := new circuit#rgb_led(red, green, blue); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a buzzer on `pin` */
-    def buzzer(pin: _int64) : buzzer { enter(); try { made := new circuit#buzzer(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def buzzer(pin: long) : buzzer { enter(); try { made := new circuit#buzzer(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a buzzer that plays notes on `pin` */
-    def tonal_buzzer(pin: _int64) : tonal_buzzer { enter(); try { made := new circuit#tonal_buzzer(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def tonal_buzzer(pin: long) : tonal_buzzer { enter(); try { made := new circuit#tonal_buzzer(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a relay on `pin` */
-    def relay(pin: _int64) : relay { enter(); try { made := new circuit#relay(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def relay(pin: long) : relay { enter(); try { made := new circuit#relay(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a plain output on `pin` */
-    def digital_output_device(pin: _int64) : digital_output_device { enter(); try { made := new circuit#digital_output_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def digital_output_device(pin: long) : digital_output_device { enter(); try { made := new circuit#digital_output_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a PWM output on `pin` */
-    def pwm_output_device(pin: _int64) : pwm_output_device { enter(); try { made := new circuit#pwm_output_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def pwm_output_device(pin: long) : pwm_output_device { enter(); try { made := new circuit#pwm_output_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a button on `pin`, pulled up */
-    def button(pin: _int64) : button { enter(); try { made := new circuit#button(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def button(pin: long) : button { enter(); try { made := new circuit#button(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a bare input on `pin` */
-    def plain_input(pin: _int64) : plain_input { enter(); try { made := new circuit#plain_input(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def plain_input(pin: long) : plain_input { enter(); try { made := new circuit#plain_input(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** an input with events on `pin` */
-    def digital_input_device(pin: _int64) : digital_input_device { enter(); try { made := new circuit#digital_input_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def digital_input_device(pin: long) : digital_input_device { enter(); try { made := new circuit#digital_input_device(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a line sensor on `pin` */
-    def line_sensor(pin: _int64) : line_sensor { enter(); try { made := new circuit#line_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def line_sensor(pin: long) : line_sensor { enter(); try { made := new circuit#line_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a motion sensor on `pin` */
-    def motion_sensor(pin: _int64) : motion_sensor { enter(); try { made := new circuit#motion_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def motion_sensor(pin: long) : motion_sensor { enter(); try { made := new circuit#motion_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a light sensor on `pin` */
-    def light_sensor(pin: _int64) : light_sensor { enter(); try { made := new circuit#light_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def light_sensor(pin: long) : light_sensor { enter(); try { made := new circuit#light_sensor(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a distance sensor on `echo` and `trigger` */
-    def distance_sensor(echo: _int64, trigger: _int64) : distance_sensor { enter(); try { made := new circuit#distance_sensor(echo, trigger); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def distance_sensor(echo: long, trigger: long) : distance_sensor { enter(); try { made := new circuit#distance_sensor(echo, trigger); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a motor on `forward` and `backward` */
-    def motor(forward: _int64, backward: _int64) : motor { enter(); try { made := new circuit#motor(forward, backward); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def motor(forward: long, backward: long) : motor { enter(); try { made := new circuit#motor(forward, backward); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a motor with an enable pin */
-    def motor(forward: _int64, backward: _int64, enable: _int64) : motor { enter(); try { made := new circuit#motor(forward, backward, enable); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def motor(forward: long, backward: long, enable: long) : motor { enter(); try { made := new circuit#motor(forward, backward, enable); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a phase / enable motor */
-    def phase_enable_motor(phase: _int64, enable: _int64) : phase_enable_motor { enter(); try { made := new circuit#phase_enable_motor(phase, enable); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def phase_enable_motor(phase: long, enable: long) : phase_enable_motor { enter(); try { made := new circuit#phase_enable_motor(phase, enable); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a servo on `pin` */
-    def servo(pin: _int64) : servo { enter(); try { made := new circuit#servo(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def servo(pin: long) : servo { enter(); try { made := new circuit#servo(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a servo in degrees, -90 to 90 */
-    def angular_servo(pin: _int64) : angular_servo { enter(); try { made := new circuit#angular_servo(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def angular_servo(pin: long) : angular_servo { enter(); try { made := new circuit#angular_servo(pin); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a servo in degrees with its measured range */
-    def angular_servo(pin: _int64, min_angle: decimal, max_angle: decimal) : angular_servo { enter(); try { made := new circuit#angular_servo(pin, min_angle, max_angle); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def angular_servo(pin: long, min_angle: double, max_angle: double) : angular_servo { enter(); try { made := new circuit#angular_servo(pin, min_angle, max_angle); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a rotary encoder on `a` and `b` */
-    def rotary_encoder(a: _int64, b: _int64) : rotary_encoder { enter(); try { made := new circuit#rotary_encoder(a, b); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def rotary_encoder(a: long, b: long) : rotary_encoder { enter(); try { made := new circuit#rotary_encoder(a, b); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a board of LEDs */
-    def led_board(pins: _int64[]) : led_board { enter(); try { made := circuit#led_board.of(pins); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def led_board(pins: long[]) : led_board { enter(); try { made := circuit#led_board.of(pins); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** a bar graph of LEDs */
-    def led_bar(pins: _int64[]) : led_bar { enter(); try { made := circuit#led_bar.of(pins); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def led_bar(pins: long[]) : led_bar { enter(); try { made := circuit#led_bar.of(pins); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
     /** traffic lights */
-    def traffic_lights(red: _int64, amber: _int64, green: _int64) : traffic_lights { enter(); try { made := new circuit#traffic_lights(red, amber, green); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
+    def traffic_lights(red: long, amber: long, green: long) : traffic_lights { enter(); try { made := new circuit#traffic_lights(red, amber, green); leave(); return made; } catch(e: throwable) { leave(); throw e; } }
 
     /** an I2C device at `address` on bus 1 that check() makes sure answers; opened after check() */
-    def i2c(address: _int64) : i2c_device { return i2c(1, address); }
+    def i2c(address: long) : i2c_device { return i2c(1, address); }
 
     /** an I2C device at `address` on bus `bus` that check() makes sure answers */
-    def i2c(bus: _int64, address: _int64) : i2c_device {
+    def i2c(bus: long, address: long) : i2c_device {
         made := new i2c_device(bus, address);
         i2c_wanted.add(made);
         return made;
     }
 
     /** a serial port at `path` with `baud` that check() makes sure exists; opened after check() */
-    def serial(path: string, baud: _int64) : serial_device {
+    def serial(path: string, baud: long) : serial_device {
         made := new serial_device(path, baud);
         serial_wanted.add(made);
         return made;
@@ -193,7 +193,7 @@ class circuit {
         // each device's pins once, so that a pin found twice below is two devices, even when both describe themselves alike
         needs := new list<pin_need>();
         foreach(d in devices_) {
-            own := new list<_int64>();
+            own := new list<long>();
             foreach(need in d.pin_needs()) {
                 if(own.contains(need.number)) { continue; }
                 own.add(need.number);
@@ -222,10 +222,10 @@ class circuit {
             return found;
         }
         here := maker.board();
-        seen := new list<_int64>();
-        for(i : _int64 = 0; i < needs.size(); i++) {
+        seen := new list<long>();
+        for(i : long = 0; i < needs.size(); i++) {
             need := needs.at(i);
-            n : _int64 = need.number;
+            n : long = need.number;
             if(!here.is_on_header(n)) {
                 if(n < 0 || n >= here.gpio_count) { found.add(new problem("GPIO" + n + " does not exist: " + here.model + " has lines 0 to " + (here.gpio_count - 1) + " (" + need.owner + ")", n, true)); }
                 else { found.add(new problem("GPIO" + n + " is not on the header of " + here.model + " (" + need.owner + ")", n, true)); }
@@ -240,7 +240,7 @@ class circuit {
                 found.add(new problem("GPIO" + n + " is already in use by " + holder + " (" + need.owner + ")", n, true));
             }
             if(whole) {
-                for(j : _int64 = 0; j < i; j++) {
+                for(j : long = 0; j < i; j++) {
                     if(needs.at(j).number == n) {
                         found.add(new problem("GPIO" + n + " is used twice: by " + needs.at(j).owner + " and by " + need.owner, n, true));
                     }
@@ -256,7 +256,7 @@ class circuit {
     /** the checks for a device made on its own: throws circuit_exception with every fatal problem */
     static def check_alone(made: device) {
         found := problems_of(made.pin_needs(), pins(), false);
-        fatal : _int64 = 0;
+        fatal : long = 0;
         foreach(p in found) { if(p.fatal) { fatal++; } }
         if(fatal > 0) { throw new circuit_exception(found); }
     }
@@ -269,7 +269,7 @@ class circuit {
     def check() : self {
         if(closed_) { throw new illegal_state_exception("the circuit is closed"); }
         found := problems();
-        fatal : _int64 = 0;
+        fatal : long = 0;
         foreach(p in found) { if(p.fatal) { fatal++; } }
         if(fatal > 0) { throw new circuit_exception(found); }
         notes_ = found;
@@ -297,7 +297,7 @@ class circuit {
     def close() {
         if(closed_) { return; }
         closed_ = true;
-        for(i : _int64 = devices_.size() - 1; i >= 0; i--) {
+        for(i : long = devices_.size() - 1; i >= 0; i--) {
             try { devices_.at(i).close(); } catch(ignored: throwable) { }
         }
         foreach(want in i2c_wanted) { want.close(); }
@@ -354,7 +354,7 @@ class circuit {
      * (the device layer), each for a second, and the garbage collector's pauses meanwhile. Printed and returned.
      * Run it on the Pi; the numbers belong in the README.
      */
-    static def benchmark(pin: _int64) : string {
+    static def benchmark(pin: long) : string {
         return benchmark(pin, -1);
     }
 
@@ -362,20 +362,20 @@ class circuit {
      * benchmark(pin), and with a wire from `pin` to `echo_pin` the latency from an edge written on `pin` to the
      * handler of a button on `echo_pin`, as a histogram over 200 edges.
      */
-    static def benchmark(pin: _int64, echo_pin: _int64) : string {
+    static def benchmark(pin: long, echo_pin: long) : string {
         words := new string_builder();
         maker := pins();
         words.append("circuit.benchmark(): ").append(platform_info.platform_id()).append(", ").append(maker.kind()).append(" pins, ").append(maker.board().model).append("\n");
-        collections_before : _int64 = gc.collections();
-        pause_before : decimal = gc.total_pause();
+        collections_before : long = gc.collections();
+        pause_before : double = gc.total_pause();
 
         // 1. the fast path: a lines group, one ioctl per write
         if(maker.kind() == "kernel") {
             chip := (maker as kernel_pin_factory).chip();
-            group := new lines(chip, new _int64[] { pin }, output);
-            count : _int64 = 0;
-            start : _int64 = nano_time().value;
-            while(nano_time().value - start < 1000000000) {
+            group := new lines(chip, new long[] { pin }, output);
+            count : long = 0;
+            start : long = nano_time();
+            while(nano_time() - start < 1000000000) {
                 group.write(1);
                 group.write(0);
                 count += 2;
@@ -386,9 +386,9 @@ class circuit {
 
         // 2. the device layer
         light := new led(pin);
-        count : _int64 = 0;
-        start : _int64 = nano_time().value;
-        while(nano_time().value - start < 1000000000) {
+        count : long = 0;
+        start : long = nano_time();
+        while(nano_time() - start < 1000000000) {
             light.on();
             light.off();
             count += 2;
@@ -398,19 +398,19 @@ class circuit {
         // 3. edge to handler latency, when a wire joins the two pins
         if(echo_pin >= 0) {
             press := new button(echo_pin).pull_down().bounce_time(0);
-            latencies := new list<decimal>();
+            latencies := new list<double>();
             fired := new atomic_int();
             last_sent := new atomic_int();
             press.when_pressed({ ->
-                sent : _int64 = last_sent.read();
-                if(sent > 0) { latencies.add((nano_time().value - sent) / 1000.0); }
+                sent : long = last_sent.read();
+                if(sent > 0) { latencies.add((nano_time() - sent) / 1000.0); }
                 fired.increment();
             });
             thread.sleep(50);
-            for(i : _int64 = 0; i < 200; i++) {
+            for(i : long = 0; i < 200; i++) {
                 light.off();
                 thread.sleep(2);
-                last_sent.write(nano_time().value);
+                last_sent.write(nano_time());
                 light.on();
                 thread.sleep(3);
             }
@@ -418,14 +418,14 @@ class circuit {
             press.close();
             words.append("edge -> handler: ").append("" + latencies.size()).append(" of 200 edges seen\n");
             if(latencies.size() > 0) {
-                latencies.sort({ a: decimal, b: decimal -> return a - b; });
+                latencies.sort({ a: double, b: double -> return a - b; });
                 words.append(histogram(latencies, "us"));
             }
         }
         light.close();
 
         // 4. the collector
-        pauses : _int64 = gc.collections() - collections_before;
+        pauses : long = gc.collections() - collections_before;
         words.append("gc: ").append("" + pauses).append(" collections during the run, ")
             .append(number_to_fixed(gc.total_pause() - pause_before, 2)).append(" ms paused in all, longest ")
             .append(number_to_fixed(gc.longest_pause(), 2)).append(" ms\n");
@@ -435,25 +435,25 @@ class circuit {
     }
 
     /** a text histogram of sorted values: min, median, p90, p99, max and ten buckets */
-    static def histogram(sorted: list<decimal>, unit: string) : string {
+    static def histogram(sorted: list<double>, unit: string) : string {
         words := new string_builder();
-        n : _int64 = sorted.size();
+        n : long = sorted.size();
         words.append("  min ").append(number_to_fixed(sorted.at(0), 1)).append(" ").append(unit)
             .append(", median ").append(number_to_fixed(sorted.at(n / 2), 1))
             .append(", p90 ").append(number_to_fixed(sorted.at((n * 9) / 10), 1))
-            .append(", p99 ").append(number_to_fixed(sorted.at(min(n - 1, (n * 99) / 100) as _int64), 1))
+            .append(", p99 ").append(number_to_fixed(sorted.at(min(n - 1, (n * 99) / 100) as long), 1))
             .append(", max ").append(number_to_fixed(sorted.at(n - 1), 1)).append("\n");
-        low : decimal = sorted.at(0);
-        high : decimal = sorted.at(n - 1);
+        low : double = sorted.at(0);
+        high : double = sorted.at(n - 1);
         if(high <= low) { return words.build(); }
-        width : decimal = (high - low) / 10;
-        counts := new _int64[10];
+        width : double = (high - low) / 10;
+        counts := new long[10];
         foreach(v in sorted) {
-            bucket : _int64 = ((v - low) / width) as _int64;
+            bucket : long = ((v - low) / width) as long;
             if(bucket > 9) { bucket = 9; }
             counts[bucket]++;
         }
-        for(b : _int64 = 0; b < 10; b++) {
+        for(b : long = 0; b < 10; b++) {
             words.append("  ").append(io_strings.pad_left(number_to_fixed(low + b * width, 1), 9, ' ')).append(" - ")
                 .append(io_strings.pad_left(number_to_fixed(low + (b + 1) * width, 1), 9, ' ')).append(" ").append(unit).append(" | ")
                 .append(io_strings.repeat("#", (counts[b] * 40) / n)).append(" ").append("" + counts[b]).append("\n");
@@ -488,21 +488,21 @@ def circuit(block: ()()) : circuit {
  *      raw := sensor.read_registers(0xF7, 8);
  */
 class i2c_device {
-    private bus_ : _int64;
-    private address_ : _int64;
+    private bus_ : long;
+    private address_ : long;
     private opened : i2c_bus? = null;
 
-    i2c_device(bus: _int64, address: _int64) {
+    i2c_device(bus: long, address: long) {
         if(address < 0 || address > 0x3FF) { throw new illegal_argument_exception("an I2C address is 0 to 0x7F (0x3FF with ten bits), not " + address); }
         bus_ = bus;
         address_ = address;
     }
 
     /** the bus number */
-    def bus() : _int64 { return bus_; }
+    def bus() : long { return bus_; }
 
     /** the address */
-    def address() : _int64 { return address_; }
+    def address() : long { return address_; }
 
     /** open the bus (the circuit does this after check()) */
     def open() {
@@ -516,19 +516,19 @@ class i2c_device {
     }
 
     /** one register */
-    def read_register(register: _int64) : _int64 { return bus_below().read_register(address_, register); }
+    def read_register(register: long) : long { return bus_below().read_register(address_, register); }
     /** `count` registers from `register` on */
-    def read_registers(register: _int64, count: _int64) : _int8[] { return bus_below().read_registers(address_, register, count); }
+    def read_registers(register: long, count: long) : char[] { return bus_below().read_registers(address_, register, count); }
     /** write one register */
-    def write_register(register: _int64, value: _int64) { bus_below().write_register(address_, register, value); }
+    def write_register(register: long, value: long) { bus_below().write_register(address_, register, value); }
     /** write bytes */
-    def write(bytes: _int8[]) { bus_below().write(address_, bytes); }
+    def write(bytes: char[]) { bus_below().write(address_, bytes); }
     /** read bytes */
-    def read(count: _int64) : _int8[] { return bus_below().read(address_, count); }
+    def read(count: long) : char[] { return bus_below().read(address_, count); }
     /** write, then read, in one transfer */
-    def write_read(out: _int8[], count: _int64) : _int8[] { return bus_below().write_read(address_, out, count); }
+    def write_read(out: char[], count: long) : char[] { return bus_below().write_read(address_, out, count); }
     /** a reusable transaction (the fast path) */
-    def transaction(out_count: _int64, in_count: _int64) : i2c_transaction { return bus_below().transaction(address_, out_count, in_count); }
+    def transaction(out_count: long, in_count: long) : i2c_transaction { return bus_below().transaction(address_, out_count, in_count); }
 
     /** close the bus */
     def close() {
@@ -547,10 +547,10 @@ class i2c_device {
  */
 class serial_device {
     private path_ : string;
-    private baud_ : _int64;
+    private baud_ : long;
     private opened : serial_port? = null;
 
-    serial_device(path: string, baud: _int64) {
+    serial_device(path: string, baud: long) {
         path_ = path;
         baud_ = baud;
     }
@@ -559,7 +559,7 @@ class serial_device {
     def path() : string { return path_; }
 
     /** the baud rate */
-    def baud() : _int64 { return baud_; }
+    def baud() : long { return baud_; }
 
     /** open the port (the circuit does this after check()) */
     def open() {
@@ -573,15 +573,15 @@ class serial_device {
     }
 
     /** write text */
-    def write(text: string) : _int64 { return port().write(text); }
+    def write(text: string) : long { return port().write(text); }
     /** write bytes */
-    def write(bytes: _int8[]) : _int64 { return port().write(bytes); }
+    def write(bytes: char[]) : long { return port().write(bytes); }
     /** read up to `count` bytes within `timeout_seconds` */
-    def read(count: _int64, timeout_seconds: decimal) : _int8[] { return port().read(count, timeout_seconds); }
+    def read(count: long, timeout_seconds: double) : char[] { return port().read(count, timeout_seconds); }
     /** read a line within `timeout_seconds` */
-    def read_line(timeout_seconds: decimal) : string { return port().read_line(timeout_seconds); }
+    def read_line(timeout_seconds: double) : string { return port().read_line(timeout_seconds); }
     /** is there something to read within `timeout_seconds`? */
-    def poll(timeout_seconds: decimal) : bool { return port().poll(timeout_seconds); }
+    def poll(timeout_seconds: double) : bool { return port().poll(timeout_seconds); }
 
     /** close the port */
     def close() {
@@ -591,7 +591,7 @@ class serial_device {
 }
 
 /** sleep for `seconds` (a fraction is fine: sleep(0.5)) */
-def sleep(seconds: decimal) {
+def sleep(seconds: double) {
     if(seconds <= 0) { return; }
     thread.sleep(seconds * 1000);
 }

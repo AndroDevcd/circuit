@@ -7,12 +7,12 @@ import ( std.io, std.c, std.system )
  * SPI_IOC_MESSAGE ioctl: a full-duplex transfer, bytes out and bytes in at the same time. python-periphery's SPI.
  *
  *      dev := new spi_device(0, 0, 0, 1000000);                  // /dev/spidev0.0, mode 0, 1 MHz
- *      answer := dev.transfer(new _int8[] { 0x9F, 0, 0, 0 });    // 4 bytes out, 4 bytes back
+ *      answer := dev.transfer(new char[] { 0x9F, 0, 0, 0 });    // 4 bytes out, 4 bytes back
  *      dev.max_speed(8000000).bits_per_word(8).lsb_first();      // settings chain
  *
  * THE FAST PATH: your own two buffers, no allocation per call:
  *
- *      out := new _int8[64]; into := new _int8[64];
+ *      out := new char[64]; into := new char[64];
  *      while(true) { fill(out); dev.transfer(out, into, 64); use(into); }
  *
  * The transfer struct and the C-side copies of the buffers are allocated once and grown only when a longer transfer
@@ -21,19 +21,19 @@ import ( std.io, std.c, std.system )
  */
 class spi_device {
     private path_ : string;
-    private fd_ : _int64 = -1;
-    private mode_ : _int64 = 0;
-    private max_speed_ : _int64 = 1000000;
-    private bits_per_word_ : _int64 = 8;
+    private fd_ : long = -1;
+    private mode_ : long = 0;
+    private max_speed_ : long = 1000000;
+    private bits_per_word_ : long = 8;
     private lsb_first_ : bool = false;
-    private extra_flags_ : _int64 = 0;
+    private extra_flags_ : long = 0;
     private xfer : c_memory = new c_memory(kernel_abi.SPI_IOC_TRANSFER_SIZE);
     private tx : c_memory = new c_memory(64);
     private rx : c_memory = new c_memory(64);
-    private capacity : _int64 = 64;
+    private capacity : long = 64;
 
     /** open `path` with `mode` (0 to 3) and `max_speed` in Hz, 8 bits per word, most significant bit first */
-    spi_device(path: string, mode: _int64, max_speed: _int64) {
+    spi_device(path: string, mode: long, max_speed: long) {
         path_ = path;
         mode_ = mode;
         max_speed_ = max_speed;
@@ -41,7 +41,7 @@ class spi_device {
     }
 
     /** open `/dev/spidev<bus>.<device>` with `mode` and `max_speed` */
-    spi_device(bus: _int64, device: _int64, mode: _int64, max_speed: _int64) {
+    spi_device(bus: long, device: long, mode: long, max_speed: long) {
         path_ = "/dev/spidev" + bus + "." + device;
         mode_ = mode;
         max_speed_ = max_speed;
@@ -84,8 +84,8 @@ class spi_device {
         if(fd_ < 0) { throw new illegal_state_exception("the SPI device " + path_ + " is closed"); }
     }
 
-    private def mode_bits() : _int64 {
-        bits : _int64 = mode_ | extra_flags_;
+    private def mode_bits() : long {
+        bits : long = mode_ | extra_flags_;
         if(lsb_first_) { bits = bits | kernel_abi.SPI_LSB_FIRST; }
         return bits;
     }
@@ -93,30 +93,30 @@ class spi_device {
     private def apply_mode() {
         must_be_open();
         if(mode_bits() > 255) {
-            word := new _int32[] { mode_bits() as _int32 };
-            if(libc.ioctl(fd_, kernel_abi.SPI_IOC_WR_MODE32, word) < 0) { throw libc.fail("setting the mode of " + path_); }
+            word := new int[] { mode_bits() as int };
+            if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_WR_MODE32, word) < 0) { throw libc.fail("setting the mode of " + path_); }
         } else {
-            byte := new _int8[] { mode_bits() as _int8 };
-            if(libc.ioctl(fd_, kernel_abi.SPI_IOC_WR_MODE, byte) < 0) { throw libc.fail("setting the mode of " + path_); }
+            setting := new char[] { mode_bits() as char };
+            if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_WR_MODE, setting) < 0) { throw libc.fail("setting the mode of " + path_); }
         }
     }
 
     private def apply_speed() {
         must_be_open();
-        word := new _int32[] { max_speed_ as _int32 };
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_WR_MAX_SPEED_HZ, word) < 0) { throw libc.fail("setting the speed of " + path_); }
+        word := new int[] { max_speed_ as int };
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_WR_MAX_SPEED_HZ, word) < 0) { throw libc.fail("setting the speed of " + path_); }
     }
 
     private def apply_bits() {
         must_be_open();
-        byte := new _int8[] { bits_per_word_ as _int8 };
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_WR_BITS_PER_WORD, byte) < 0) { throw libc.fail("setting the bits per word of " + path_); }
+        setting := new char[] { bits_per_word_ as char };
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_WR_BITS_PER_WORD, setting) < 0) { throw libc.fail("setting the bits per word of " + path_); }
     }
 
     // ---- settings
 
     /** the SPI mode, 0 to 3 */
-    def mode(wanted: _int64) : self {
+    def mode(wanted: long) : self {
         if(wanted < 0 || wanted > 3) { throw new illegal_argument_exception("an SPI mode is 0, 1, 2 or 3, not " + wanted); }
         mode_ = wanted;
         apply_mode();
@@ -124,7 +124,7 @@ class spi_device {
     }
 
     /** the clock speed in Hz (the kernel may run slower) */
-    def max_speed(hz: _int64) : self {
+    def max_speed(hz: long) : self {
         if(hz <= 0) { throw new illegal_argument_exception("an SPI speed is above 0 Hz, not " + hz); }
         max_speed_ = hz;
         apply_speed();
@@ -132,7 +132,7 @@ class spi_device {
     }
 
     /** bits per word, 1 to 32 (8 is usual) */
-    def bits_per_word(bits: _int64) : self {
+    def bits_per_word(bits: long) : self {
         if(bits < 1 || bits > 32) { throw new illegal_argument_exception("bits per word are 1 to 32, not " + bits); }
         bits_per_word_ = bits;
         apply_bits();
@@ -154,61 +154,61 @@ class spi_device {
     }
 
     /** extra mode flags (kernel_abi.SPI_CS_HIGH, SPI_NO_CS, SPI_3WIRE, SPI_LOOP, SPI_READY ...) */
-    def extra_flags(flags: _int64) : self {
+    def extra_flags(flags: long) : self {
         extra_flags_ = flags;
         apply_mode();
         return self;
     }
 
     /** the mode the kernel reports (0 to 3, from SPI_IOC_RD_MODE) */
-    def mode() : _int64 {
+    def mode() : long {
         must_be_open();
-        byte := new _int8[1];
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_RD_MODE, byte) < 0) { throw libc.fail("reading the mode of " + path_); }
-        return byte[0] & 3;
+        setting := new char[1];
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_RD_MODE, setting) < 0) { throw libc.fail("reading the mode of " + path_); }
+        return setting[0] & 3;
     }
 
     /** the speed the kernel reports, in Hz */
-    def max_speed() : _int64 {
+    def max_speed() : long {
         must_be_open();
-        word := new _int32[1];
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_RD_MAX_SPEED_HZ, word) < 0) { throw libc.fail("reading the speed of " + path_); }
+        word := new int[1];
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_RD_MAX_SPEED_HZ, word) < 0) { throw libc.fail("reading the speed of " + path_); }
         return word[0] & 0xFFFFFFFF;
     }
 
     /** the bits per word the kernel reports */
-    def bits_per_word() : _int64 {
+    def bits_per_word() : long {
         must_be_open();
-        byte := new _int8[1];
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_RD_BITS_PER_WORD, byte) < 0) { throw libc.fail("reading the bits per word of " + path_); }
-        return byte[0] & 0xFF;
+        setting := new char[1];
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_RD_BITS_PER_WORD, setting) < 0) { throw libc.fail("reading the bits per word of " + path_); }
+        return setting[0] & 0xFF;
     }
 
     /** is the device sending the least significant bit first? */
     def is_lsb_first() : bool {
         must_be_open();
-        byte := new _int8[1];
-        if(libc.ioctl(fd_, kernel_abi.SPI_IOC_RD_MODE, byte) < 0) { throw libc.fail("reading the mode of " + path_); }
-        return (byte[0] & kernel_abi.SPI_LSB_FIRST) != 0;
+        setting := new char[1];
+        if(libc.ioctl(fd_ as int, kernel_abi.SPI_IOC_RD_MODE, setting) < 0) { throw libc.fail("reading the mode of " + path_); }
+        return (setting[0] & kernel_abi.SPI_LSB_FIRST) != 0;
     }
 
     /** the extra flags set */
-    def extra_flags() : _int64 { return extra_flags_; }
+    def extra_flags() : long { return extra_flags_; }
 
     /** the device path */
     def path() : string { return path_; }
 
     /** the file descriptor; -1 when closed */
-    def fd() : _int64 { return fd_; }
+    def fd() : long { return fd_; }
 
     /** is the device open? */
     def is_open() : bool { return fd_ >= 0; }
 
     // ---- transfers
 
-    private def room(count: _int64) {
+    private def room(count: long) {
         if(count <= capacity) { return; }
-        wanted : _int64 = capacity;
+        wanted : long = capacity;
         while(wanted < count) { wanted = wanted * 2; }
         tx.release();
         rx.release();
@@ -222,7 +222,7 @@ class spi_device {
      * long), in one SPI_IOC_MESSAGE. Allocates nothing once the buffers fit. Throws hardware_exception when the
      * kernel refuses.
      */
-    def transfer(out: _int8[], into: _int8[], count: _int64) {
+    def transfer(out: char[], into: char[], count: long) {
         room(count);
         if(count > 0) { memcpy(tx.address(), out, count); }
         xfer.put_int64(0, tx.address());
@@ -230,28 +230,28 @@ class spi_device {
         xfer.put_int32(kernel_abi.SPI_IOC_TRANSFER_LEN, count);
         xfer.put_int32(kernel_abi.SPI_IOC_TRANSFER_SPEED_HZ, max_speed_);
         xfer.put_int8(kernel_abi.SPI_IOC_TRANSFER_BITS_PER_WORD, bits_per_word_);
-        if(libc.ioctl(fd_, kernel_abi.spi_ioc_message(1), xfer.address()) < 0) {
+        if(libc.ioctl(fd_ as int, kernel_abi.spi_ioc_message(1), xfer.address()) < 0) {
             throw libc.fail("SPI transfer of " + count + " bytes on " + path_);
         }
         if(count > 0) { memcpy(into, rx.address(), count); }
     }
 
     /** shift `out` to the device; the bytes that come back, as many as went out */
-    def transfer(out: _int8[]) : _int8[] {
-        into := new _int8[sizeof(out)];
+    def transfer(out: char[]) : char[] {
+        into := new char[sizeof(out)];
         transfer(out, into, sizeof(out));
         return into;
     }
 
     /** shift `out` to the device and drop what comes back */
-    def write(out: _int8[]) {
+    def write(out: char[]) {
         room(sizeof(out));
-        transfer(out, new _int8[sizeof(out)], sizeof(out));
+        transfer(out, new char[sizeof(out)], sizeof(out));
     }
 
     /** read `count` bytes, sending zeros */
-    def read(count: _int64) : _int8[] {
-        return transfer(new _int8[count]);
+    def read(count: long) : char[] {
+        return transfer(new char[count]);
     }
 
     /** close the device and give the C memory back */

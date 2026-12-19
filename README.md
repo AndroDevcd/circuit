@@ -22,7 +22,7 @@ hone add github.com/androdevcd/circuit
 import ( circuit )
 ```
 
-Needs Sharp 0.7.6 or newer. On the Pi, install Sharp first (the `linux-arm64` build for a 64-bit Pi OS).
+Needs Sharp 0.8.0 or newer. On the Pi, install Sharp first (the `linux-arm64` build for a 64-bit Pi OS).
 
 ## Use
 
@@ -74,8 +74,8 @@ timestamp), `lines` (up to 64 lines read or written in ONE ioctl), `i2c_bus` and
 
 ```
 chip := gpio_chip.for_board()!!;
-bus := new lines(chip, new _int64[] { 17, 27, 22, 23 }, output);
-for(i : _int64 = 0; i < 1000000; i++) { bus.write(i & 15); }     // one ioctl a write, nothing allocated
+bus := new lines(chip, new long[] { 17, 27, 22, 23 }, output);
+for(i : long = 0; i < 1000000; i++) { bus.write(i & 15); }     // one ioctl a write, nothing allocated
 bus.close();
 ```
 

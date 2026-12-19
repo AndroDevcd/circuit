@@ -15,19 +15,19 @@ class libc {
     extern "unix:c" {
         static def open(path: string, flags: c_int) : c_int;
         static def close(fd: c_int) : c_int;
-        static def read(fd: c_int, into: _int8[], count: c_size) : c_ssize;
-        static def write(fd: c_int, from: _int8[], count: c_size) : c_ssize;
-        static def ioctl(fd: c_int, request: c_ulong, bytes: _int8[]) : c_int;
-        static def ioctl(fd: c_int, request: c_ulong, words: _int64[]) : c_int;
-        static def ioctl(fd: c_int, request: c_ulong, words: _int32[]) : c_int;
+        static def read(fd: c_int, into: char[], count: c_size) : c_ssize;
+        static def write(fd: c_int, from: char[], count: c_size) : c_ssize;
+        static def ioctl(fd: c_int, request: c_ulong, bytes: char[]) : c_int;
+        static def ioctl(fd: c_int, request: c_ulong, words: long[]) : c_int;
+        static def ioctl(fd: c_int, request: c_ulong, words: int[]) : c_int;
         static def ioctl(fd: c_int, request: c_ulong, address: pointer) : c_int;
-        static def poll(records: _int8[], count: c_ulong, timeout_ms: c_int) : c_int;
-        static def tcgetattr(fd: c_int, into: _int8[]) : c_int;
-        static def tcsetattr(fd: c_int, moment: c_int, from: _int8[]) : c_int;
+        static def poll(records: char[], count: c_ulong, timeout_ms: c_int) : c_int;
+        static def tcgetattr(fd: c_int, into: char[]) : c_int;
+        static def tcsetattr(fd: c_int, moment: c_int, from: char[]) : c_int;
         static def tcdrain(fd: c_int) : c_int;
         static def tcflush(fd: c_int, which: c_int) : c_int;
-        static def cfsetispeed(settings: _int8[], speed: c_ulong) : c_int;
-        static def cfsetospeed(settings: _int8[], speed: c_ulong) : c_int;
+        static def cfsetispeed(settings: char[], speed: c_ulong) : c_int;
+        static def cfsetospeed(settings: char[], speed: c_ulong) : c_int;
         static def strerror(code: c_int) : string;
         static def usleep(micros: c_uint) : c_int;
     }
@@ -56,7 +56,7 @@ class libc {
     }
 
     /** the C library's errno of this thread, right after a call that failed */
-    static def errno() : _int64 {
+    static def errno() : long {
         if(is_windows()) { return 0; }
         at : pointer = 0;
         if(is_linux()) { at = __errno_location(); } else { at = __error(); }
@@ -65,43 +65,43 @@ class libc {
     }
 
     /** the system's words for an errno ("No such file or directory") */
-    static def error_text(code: _int64) : string {
+    static def error_text(code: long) : string {
         if(is_windows()) { return "error " + code; }
-        return strerror(code);
+        return strerror(code as int);
     }
 
     /** the exception for a call that just failed: "`what`: <the system's words> (errno n)" */
     static def fail(what: string) : hardware_exception {
-        code : _int64 = errno();
+        code : long = errno();
         return new hardware_exception(what + ": " + error_text(code) + " (errno " + code + ")");
     }
 
     /** the exception for a call that just failed, and the errno it failed with (for a caller that reads it) */
-    static def fail_with(what: string, code: _int64) : hardware_exception {
+    static def fail_with(what: string, code: long) : hardware_exception {
         return new hardware_exception(what + ": " + error_text(code) + " (errno " + code + ")");
     }
 
     /** open(2); throws hardware_exception naming the path when it is refused */
-    static def open_or_throw(path: string, flags: _int64) : _int64 {
-        fd : _int64 = open(path, flags);
+    static def open_or_throw(path: string, flags: long) : long {
+        fd : long = open(path, flags as int);
         if(fd < 0) { throw fail("opening " + path); }
         return fd;
     }
 
     /** close(2) of an fd that may be -1 already (then nothing happens) */
-    static def close_quietly(fd: _int64) {
-        if(fd >= 0) { close(fd); }
+    static def close_quietly(fd: long) {
+        if(fd >= 0) { close(fd as int); }
     }
 
     /**
      * poll(2) on one file descriptor: the events answered (POLLIN and friends), 0 when the time ran out,
      * -1 when the system refused. `timeout_ms` below 0 waits as long as it takes.
      */
-    static def poll_one(fd: _int64, events: _int64, timeout_ms: _int64) : _int64 {
-        record := new _int8[kernel_abi.POLLFD_SIZE];
+    static def poll_one(fd: long, events: long, timeout_ms: long) : long {
+        record := new char[kernel_abi.POLLFD_SIZE];
         kernel_abi.put_u32(record, 0, fd);
         kernel_abi.put_u16(record, 4, events);
-        answer : _int64 = poll(record, 1, timeout_ms);
+        answer : long = poll(record, 1, timeout_ms as int);
         if(answer < 0) { return -1; }
         if(answer == 0) { return 0; }
         return kernel_abi.u16_at(record, 6);

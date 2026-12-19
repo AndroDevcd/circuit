@@ -12,20 +12,20 @@ import ( std.io, std.io.coroutines, std.system, std.math )
  *      lights.led(1).on();
  *      lights.values_list()                      // [1, 1, 0]
  *      lights.blink(0.5, 0.5);
- *      led_board.of(new _int64[] { 5, 6, 13, 19, 26 })
- *      led_board.pwm(new _int64[] { 17, 27, 22 }).pulse(1, 1)
+ *      led_board.of(new long[] { 5, 6, 13, 19, 26 })
+ *      led_board.pwm(new long[] { 17, 27, 22 }).pulse(1, 1)
  */
 class led_collection base device : blink_controller {
     protected leds_ : list<output_device> = new list<output_device>();
     protected pwm_ : bool = false;
     protected blink_job : job? = null;
     /** what value() means for this collection (a board: the share lit; a bar: the share from one end) */
-    protected value_ : ()(decimal)? = null;
+    protected value_ : ()(double)? = null;
     /** what set_value() does */
-    protected set_value_ : (decimal)()? = null;
+    protected set_value_ : (double)()? = null;
 
     /** a collection of the LEDs on `pins`, plain or PWM; the classes below call ready() */
-    protected led_collection(pins: _int64[], pwm: bool) {
+    protected led_collection(pins: long[], pwm: bool) {
         if(sizeof(pins) == 0) { throw new illegal_argument_exception("an LED collection needs at least one pin"); }
         pwm_ = pwm;
         foreach(p in pins) {
@@ -33,19 +33,19 @@ class led_collection base device : blink_controller {
         }
     }
 
-    override def value() : decimal {
+    override def value() : double {
         with(value_) as v { return v(); }
         return 0;
     }
 
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         with(set_value_) as s { s(value); }
     }
 
     override def describe() : string {
         words := new string_builder();
         words.append(kind_).append(" on GPIO");
-        for(i : _int64 = 0; i < leds_.size(); i++) {
+        for(i : long = 0; i < leds_.size(); i++) {
             if(i > 0) { words.append(", "); }
             words.append("" + leds_.at(i).number());
         }
@@ -64,13 +64,13 @@ class led_collection base device : blink_controller {
     }
 
     /** how many LEDs */
-    def count() : _int64 { return leds_.size(); }
+    def count() : long { return leds_.size(); }
 
     /** the LEDs in order */
     def leds() : list<output_device> { return leds_; }
 
     /** the LED at `index` */
-    def led(index: _int64) : output_device {
+    def led(index: long) : output_device {
         if(index < 0 || index >= leds_.size()) { throw new out_of_bounds_exception("the board has LEDs 0 to " + (leds_.size() - 1) + ", not " + index); }
         return leds_.at(index);
     }
@@ -85,21 +85,21 @@ class led_collection base device : blink_controller {
     def active_low() : self { foreach(part in leds_) { part.active_low(); } return self; }
 
     /** the values of the LEDs in order */
-    def values_list() : list<decimal> {
-        found := new list<decimal>();
+    def values_list() : list<double> {
+        found := new list<double>();
         foreach(part in leds_) { found.add(part.value()); }
         return found;
     }
 
     /** set each LED from `values` (as many as there are LEDs) */
-    def set_values(values: decimal[]) : self {
+    def set_values(values: double[]) : self {
         if(sizeof(values) != leds_.size()) { throw new illegal_argument_exception("the board has " + leds_.size() + " LEDs, not " + sizeof(values)); }
         foreach(v in values) {
             if(v < 0 || v > 1) { throw new illegal_argument_exception("an LED value is 0 to 1, not " + v); }
             if(!pwm_ && v != 0 && v != 1) { throw new illegal_argument_exception("an LED value is 0 or 1 on a board without PWM, not " + v); }
         }
         stop_blink();
-        for(i : _int64 = 0; i < leds_.size(); i++) { leds_.at(i).set_value(values[i]); }
+        for(i : long = 0; i < leds_.size(); i++) { leds_.at(i).set_value(values[i]); }
         return self;
     }
 
@@ -115,39 +115,39 @@ class led_collection base device : blink_controller {
     /** all on */
     def on() : self { stop_blink(); foreach(part in leds_) { part.on(); } return self; }
     /** the LED at `index` on */
-    def on(index: _int64) : self { stop_blink(); led(index).on(); return self; }
+    def on(index: long) : self { stop_blink(); led(index).on(); return self; }
     /** two LEDs on */
-    def on(first: _int64, second: _int64) : self { stop_blink(); led(first).on(); led(second).on(); return self; }
+    def on(first: long, second: long) : self { stop_blink(); led(first).on(); led(second).on(); return self; }
     /** all off */
     def off() : self { stop_blink(); foreach(part in leds_) { part.off(); } return self; }
     /** the LED at `index` off */
-    def off(index: _int64) : self { stop_blink(); led(index).off(); return self; }
+    def off(index: long) : self { stop_blink(); led(index).off(); return self; }
     /** two LEDs off */
-    def off(first: _int64, second: _int64) : self { stop_blink(); led(first).off(); led(second).off(); return self; }
+    def off(first: long, second: long) : self { stop_blink(); led(first).off(); led(second).off(); return self; }
     /** all toggled */
     def toggle() : self { stop_blink(); foreach(part in leds_) { part.toggle(); } return self; }
     /** the LED at `index` toggled */
-    def toggle(index: _int64) : self { stop_blink(); led(index).toggle(); return self; }
+    def toggle(index: long) : self { stop_blink(); led(index).toggle(); return self; }
     /** two LEDs toggled */
-    def toggle(first: _int64, second: _int64) : self { stop_blink(); led(first).toggle(); led(second).toggle(); return self; }
+    def toggle(first: long, second: long) : self { stop_blink(); led(first).toggle(); led(second).toggle(); return self; }
 
     /** blink all forever */
-    def blink(on_time: decimal, off_time: decimal) : job { return blink(on_time, off_time, 0, 0, 0); }
+    def blink(on_time: double, off_time: double) : job { return blink(on_time, off_time, 0, 0, 0); }
 
     /** blink all `times` times (0: forever) */
-    def blink(on_time: decimal, off_time: decimal, times: _int64) : job { return blink(on_time, off_time, 0, 0, times); }
+    def blink(on_time: double, off_time: double, times: long) : job { return blink(on_time, off_time, 0, 0, times); }
 
     /** blink all with fades (PWM only) */
-    def blink(on_time: decimal, off_time: decimal, fade_in: decimal, fade_out: decimal, times: _int64) : job {
+    def blink(on_time: double, off_time: double, fade_in: double, fade_out: double, times: long) : job {
         must_be_open();
         if(!pwm_ && (fade_in != 0 || fade_out != 0)) { throw new illegal_argument_exception("fade_in and fade_out must be 0 on a board without PWM"); }
         if(on_time < 0 || off_time < 0 || fade_in < 0 || fade_out < 0) { throw new illegal_argument_exception("blink times are 0 or more seconds"); }
         stop_blink();
         steps := output_device.fade_sequence(on_time, off_time, fade_in, fade_out);
         started := launch({ ->
-            count : _int64 = 0;
+            count : long = 0;
             while(times == 0 || count < times) {
-                for(i : _int64 = 0; i < steps.size(); i++) {
+                for(i : long = 0; i < steps.size(); i++) {
                     step := steps.at(i);
                     foreach(part in leds_) { part.write(step.value); }
                     delay(step.time * 1000);
@@ -160,10 +160,10 @@ class led_collection base device : blink_controller {
     }
 
     /** fade all in and out forever (PWM boards) */
-    def pulse(fade_in: decimal, fade_out: decimal) : job { return blink(0, 0, fade_in, fade_out, 0); }
+    def pulse(fade_in: double, fade_out: double) : job { return blink(0, 0, fade_in, fade_out, 0); }
 
     /** fade all `times` times */
-    def pulse(fade_in: decimal, fade_out: decimal, times: _int64) : job { return blink(0, 0, fade_in, fade_out, times); }
+    def pulse(fade_in: double, fade_out: double, times: long) : job { return blink(0, 0, fade_in, fade_out, times); }
 
     /** is a blink or pulse of the whole board running? */
     def is_blinking() : bool {
@@ -181,46 +181,46 @@ class led_collection base device : blink_controller {
  * A board of LEDs (gpiozero's LEDBoard): the collection's words, a value that is the share of LEDs lit.
  *
  *      lights := new led_board(17, 27, 22);
- *      lights.on(); lights.toggle(1); lights.set_values(new decimal[] { 1, 0, 1 });
+ *      lights.on(); lights.toggle(1); lights.set_values(new double[] { 1, 0, 1 });
  *      led_board.of(pins) / led_board.pwm(pins) for any number of pins
  */
 class led_board base led_collection {
     /** a board of two LEDs */
-    led_board(a: _int64, b: _int64) -> base(new _int64[] { a, b }, false) { wire("led board"); ready(); }
+    led_board(a: long, b: long) -> base(new long[] { a, b }, false) { wire("led board"); ready(); }
     /** a board of three LEDs */
-    led_board(a: _int64, b: _int64, c: _int64) -> base(new _int64[] { a, b, c }, false) { wire("led board"); ready(); }
+    led_board(a: long, b: long, c: long) -> base(new long[] { a, b, c }, false) { wire("led board"); ready(); }
     /** a board of four LEDs */
-    led_board(a: _int64, b: _int64, c: _int64, d: _int64) -> base(new _int64[] { a, b, c, d }, false) { wire("led board"); ready(); }
+    led_board(a: long, b: long, c: long, d: long) -> base(new long[] { a, b, c, d }, false) { wire("led board"); ready(); }
     /** a board of five LEDs */
-    led_board(a: _int64, b: _int64, c: _int64, d: _int64, e: _int64) -> base(new _int64[] { a, b, c, d, e }, false) { wire("led board"); ready(); }
+    led_board(a: long, b: long, c: long, d: long, e: long) -> base(new long[] { a, b, c, d, e }, false) { wire("led board"); ready(); }
 
     /** for of(), pwm() and traffic_lights */
-    protected led_board(pins: _int64[], pwm: bool, kind: string) -> base(pins, pwm) {
+    protected led_board(pins: long[], pwm: bool, kind: string) -> base(pins, pwm) {
         wire(kind);
         ready();
     }
 
     private def wire(kind: string) {
         kind_ = kind;
-        value_ = { -> (decimal) return share_lit(); };
-        set_value_ = { v: decimal -> set_all(v); };
+        value_ = { -> (double) return share_lit(); };
+        set_value_ = { v: double -> set_all(v); };
     }
 
     /** a board of the LEDs on `pins` */
-    static def of(pins: _int64[]) : led_board { return new led_board(pins, false, "led board"); }
+    static def of(pins: long[]) : led_board { return new led_board(pins, false, "led board"); }
 
     /** a board of dimmable LEDs on `pins` */
-    static def pwm(pins: _int64[]) : led_board { return new led_board(pins, true, "led board"); }
+    static def pwm(pins: long[]) : led_board { return new led_board(pins, true, "led board"); }
 
     /** the share of LEDs lit, 0 to 1: what value() answers */
-    def share_lit() : decimal {
-        lit : decimal = 0;
+    def share_lit() : double {
+        lit : double = 0;
         foreach(part in leds_) { lit += part.value(); }
         return lit / leds_.size();
     }
 
     /** every LED to `value`: what set_value() does */
-    def set_all(value: decimal) {
+    def set_all(value: double) {
         stop_blink();
         foreach(part in leds_) { part.set_value(value); }
     }
@@ -235,73 +235,73 @@ class led_board base led_collection {
  *      bar.set_value(-0.4);                      // the last two
  *      bar.lit_count()                           // 2, or -2
  *      bar.lit_count(3);
- *      led_bar.pwm(new _int64[] { 2, 3, 4 }).set_value(0.5)    // 1, 0.5, 0
+ *      led_bar.pwm(new long[] { 2, 3, 4 }).set_value(0.5)    // 1, 0.5, 0
  */
 class led_bar base led_collection {
     /** a bar of two LEDs */
-    led_bar(a: _int64, b: _int64) -> base(new _int64[] { a, b }, false) { wire(); ready(); }
+    led_bar(a: long, b: long) -> base(new long[] { a, b }, false) { wire(); ready(); }
     /** a bar of three LEDs */
-    led_bar(a: _int64, b: _int64, c: _int64) -> base(new _int64[] { a, b, c }, false) { wire(); ready(); }
+    led_bar(a: long, b: long, c: long) -> base(new long[] { a, b, c }, false) { wire(); ready(); }
     /** a bar of four LEDs */
-    led_bar(a: _int64, b: _int64, c: _int64, d: _int64) -> base(new _int64[] { a, b, c, d }, false) { wire(); ready(); }
+    led_bar(a: long, b: long, c: long, d: long) -> base(new long[] { a, b, c, d }, false) { wire(); ready(); }
     /** a bar of five LEDs */
-    led_bar(a: _int64, b: _int64, c: _int64, d: _int64, e: _int64) -> base(new _int64[] { a, b, c, d, e }, false) { wire(); ready(); }
+    led_bar(a: long, b: long, c: long, d: long, e: long) -> base(new long[] { a, b, c, d, e }, false) { wire(); ready(); }
 
-    private led_bar(pins: _int64[], pwm: bool, unused: bool) -> base(pins, pwm) {
+    private led_bar(pins: long[], pwm: bool, unused: bool) -> base(pins, pwm) {
         wire();
         ready();
     }
 
     private def wire() {
         kind_ = "led bar";
-        value_ = { -> (decimal) return share_from_end(); };
-        set_value_ = { v: decimal -> light_share(v); };
+        value_ = { -> (double) return share_from_end(); };
+        set_value_ = { v: double -> light_share(v); };
     }
 
     /** a bar of the LEDs on `pins` */
-    static def of(pins: _int64[]) : led_bar { return new led_bar(pins, false, true); }
+    static def of(pins: long[]) : led_bar { return new led_bar(pins, false, true); }
 
     /** a bar of dimmable LEDs on `pins` */
-    static def pwm(pins: _int64[]) : led_bar { return new led_bar(pins, true, true); }
+    static def pwm(pins: long[]) : led_bar { return new led_bar(pins, true, true); }
 
     /** the share lit: 0 to 1 from the first LED, -1 to 0 from the last; what value() answers */
-    def share_from_end() : decimal {
-        sum : decimal = 0;
+    def share_from_end() : double {
+        sum : double = 0;
         foreach(part in leds_) { sum += part.value(); }
         if(leds_.at(0).value() < leds_.at(leds_.size() - 1).value()) { sum = 0 - sum; }
         return sum / leds_.size();
     }
 
     /** light the share `value` (-1 to 1); what set_value() does */
-    def light_share(value: decimal) {
+    def light_share(value: double) {
         if(value < -1 || value > 1) { throw new illegal_argument_exception("a bar graph's value is -1 to 1, not " + value); }
         stop_blink();
-        count : _int64 = leds_.size();
-        share : decimal = value;
+        count : long = leds_.size();
+        share : double = value;
         if(share < 0) { share = 0 - share; }
-        for(index : _int64 = 0; index < count; index++) {
+        for(index : long = 0; index < count; index++) {
             part := leds_.at(index);
             if(value < 0) { part = leds_.at(count - 1 - index); }
             if(pwm_) {
-                level : decimal = count * share - index;
+                level : double = count * share - index;
                 if(level < 0) { level = 0; }
                 if(level > 1) { level = 1; }
                 part.set_value(level);
             } else {
-                if(share >= (index + 1) / (count as decimal) - 0.0000001) { part.set_value(1); } else { part.set_value(0); }
+                if(share >= (index + 1) / (count as double) - 0.0000001) { part.set_value(1); } else { part.set_value(0); }
             }
         }
     }
 
     /** how many LEDs are lit (negative when lit from the last); a fraction with PWM */
-    def lit_count() : decimal {
-        lit : decimal = value() * leds_.size();
+    def lit_count() : double {
+        lit : double = value() * leds_.size();
         if(!pwm_) { return trunc(lit); }
         return lit;
     }
 
     /** light `count` LEDs (negative: from the last) */
-    def lit_count(count: decimal) : self {
+    def lit_count(count: double) : self {
         set_value(count / leds_.size());
         return self;
     }
@@ -324,20 +324,20 @@ class traffic_lights base led_board {
     green : output_device;
 
     /** traffic lights on `red_pin`, `amber_pin` and `green_pin` */
-    traffic_lights(red_pin: _int64, amber_pin: _int64, green_pin: _int64) -> base(new _int64[] { red_pin, amber_pin, green_pin }, false, "traffic lights") {
+    traffic_lights(red_pin: long, amber_pin: long, green_pin: long) -> base(new long[] { red_pin, amber_pin, green_pin }, false, "traffic lights") {
         red = leds_.at(0);
         amber = leds_.at(1);
         green = leds_.at(2);
     }
 
-    private traffic_lights(red_pin: _int64, amber_pin: _int64, green_pin: _int64, pwm: bool, unused: bool) -> base(new _int64[] { red_pin, amber_pin, green_pin }, pwm, "traffic lights") {
+    private traffic_lights(red_pin: long, amber_pin: long, green_pin: long, pwm: bool, unused: bool) -> base(new long[] { red_pin, amber_pin, green_pin }, pwm, "traffic lights") {
         red = leds_.at(0);
         amber = leds_.at(1);
         green = leds_.at(2);
     }
 
     /** dimmable traffic lights */
-    static def pwm(red_pin: _int64, amber_pin: _int64, green_pin: _int64) : traffic_lights {
+    static def pwm(red_pin: long, amber_pin: long, green_pin: long) : traffic_lights {
         return new traffic_lights(red_pin, amber_pin, green_pin, true, true);
     }
 

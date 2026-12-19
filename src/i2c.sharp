@@ -26,8 +26,8 @@ import ( std.io, std.c, std.system )
  */
 class i2c_bus {
     private path_ : string;
-    private fd_ : _int64 = -1;
-    private funcs_ : _int64 = 0;
+    private fd_ : long = -1;
+    private funcs_ : long = 0;
 
     /** open the bus at `path` ("/dev/i2c-1"); throws hardware_exception when it is not there, refused, or no I2C adapter */
     i2c_bus(path: string) {
@@ -36,7 +36,7 @@ class i2c_bus {
     }
 
     /** open `/dev/i2c-<number>` */
-    i2c_bus(number: _int64) {
+    i2c_bus(number: long) {
         path_ = "/dev/i2c-" + number;
         open();
     }
@@ -44,8 +44,8 @@ class i2c_bus {
     private def open() {
         if(!libc.is_linux()) { throw new hardware_exception("opening " + path_ + ": I2C device files exist on Linux only (this is " + platform_info.platform_id() + ")"); }
         fd_ = libc.open_or_throw(path_, kernel_abi.O_RDWR | kernel_abi.O_CLOEXEC);
-        funcs := new _int64[1];
-        if(libc.ioctl(fd_, kernel_abi.I2C_FUNCS, funcs) < 0) {
+        funcs := new long[1];
+        if(libc.ioctl(fd_ as int, kernel_abi.I2C_FUNCS, funcs) < 0) {
             failure := libc.fail("asking " + path_ + " what it can do (I2C_FUNCS)");
             close();
             throw failure;
@@ -61,7 +61,7 @@ class i2c_bus {
     static def all() : list<string> {
         found := new list<string>();
         if(!libc.is_linux()) { return found; }
-        for(n : _int64 = 0; n < 32; n++) {
+        for(n : long = 0; n < 32; n++) {
             path := "/dev/i2c-" + n;
             if(libc.exists(path)) { found.add(path); }
         }
@@ -72,10 +72,10 @@ class i2c_bus {
     def path() : string { return path_; }
 
     /** the bus's file descriptor; -1 when closed */
-    def fd() : _int64 { return fd_; }
+    def fd() : long { return fd_; }
 
     /** the adapter's I2C_FUNC_... bits */
-    def functions() : _int64 { return funcs_; }
+    def functions() : long { return funcs_; }
 
     /** is the bus open? */
     def is_open() : bool { return fd_ >= 0; }
@@ -84,7 +84,7 @@ class i2c_bus {
         if(fd_ < 0) { throw new illegal_state_exception("the I2C bus " + path_ + " is closed"); }
     }
 
-    private def check_address(address: _int64) {
+    private def check_address(address: long) {
         if(address < 0 || address > 0x3FF) { throw new illegal_argument_exception("an I2C address is 0 to 0x7F (0x3FF with ten bits), not " + address); }
     }
 
@@ -93,26 +93,26 @@ class i2c_bus {
      * filled in. At most 42 messages (the kernel's limit). Throws hardware_exception when the device does not
      * answer (errno EREMOTEIO or ENXIO) or the bus fails.
      */
-    def transfer(address: _int64, messages: list<i2c_message>) {
+    def transfer(address: long, messages: list<i2c_message>) {
         must_be_open();
         check_address(address);
-        count : _int64 = messages.size();
+        count : long = messages.size();
         if(count < 1) { throw new illegal_argument_exception("an I2C transfer has at least one message"); }
         if(count > kernel_abi.I2C_RDWR_IOCTL_MAX_MSGS) { throw new illegal_argument_exception("an I2C transfer has at most 42 messages, not " + count); }
-        pointer_size : _int64 = c_memory.pointer_size();
-        msg_size : _int64 = kernel_abi.i2c_msg_size(pointer_size);
+        pointer_size : long = c_memory.pointer_size();
+        msg_size : long = kernel_abi.i2c_msg_size(pointer_size);
         // one block: the rdwr struct, then the message array, then every message's bytes (at least one byte each)
-        data_bytes : _int64 = 0;
-        for(i : _int64 = 0; i < count; i++) { data_bytes += most(1, sizeof(messages.at(i).data)); }
+        data_bytes : long = 0;
+        for(i : long = 0; i < count; i++) { data_bytes += most(1, sizeof(messages.at(i).data)); }
         block := new c_memory(kernel_abi.i2c_rdwr_size(pointer_size) + count * msg_size + data_bytes);
-        msgs_at : _int64 = kernel_abi.i2c_rdwr_size(pointer_size);
-        data_at : _int64 = msgs_at + count * msg_size;
+        msgs_at : long = kernel_abi.i2c_rdwr_size(pointer_size);
+        data_at : long = msgs_at + count * msg_size;
         block.put_pointer(0, block.address_at(msgs_at));
         block.put_int32(pointer_size, count);
-        for(i : _int64 = 0; i < count; i++) {
+        for(i : long = 0; i < count; i++) {
             m := messages.at(i);
-            at : _int64 = msgs_at + i * msg_size;
-            flags : _int64 = m.flags;
+            at : long = msgs_at + i * msg_size;
+            flags : long = m.flags;
             if(m.is_read) { flags = flags | kernel_abi.I2C_M_RD; }
             if(address > 0x7F) { flags = flags | kernel_abi.I2C_M_TEN; }
             block.put_int16(at, address);
@@ -122,12 +122,12 @@ class i2c_bus {
             if(!m.is_read && sizeof(m.data) > 0) { block.put_bytes(data_at, m.data); }
             data_at += most(1, sizeof(m.data));
         }
-        answer : _int64 = libc.ioctl(fd_, kernel_abi.I2C_RDWR, block.address());
-        code : _int64 = 0;
+        answer : long = libc.ioctl(fd_ as int, kernel_abi.I2C_RDWR, block.address());
+        code : long = 0;
         if(answer < 0) { code = libc.errno(); }
         if(answer >= 0) {
             data_at = msgs_at + count * msg_size;
-            for(i : _int64 = 0; i < count; i++) {
+            for(i : long = 0; i < count; i++) {
                 m := messages.at(i);
                 if(m.is_read && sizeof(m.data) > 0) { memcpy(m.data, block.address_at(data_at), sizeof(m.data)); }
                 data_at += most(1, sizeof(m.data));
@@ -137,20 +137,20 @@ class i2c_bus {
         if(answer < 0) { throw libc.fail_with("I2C transfer to 0x" + io_strings.int_to_hex(address, 2) + " on " + path_, code); }
     }
 
-    private def most(a: _int64, b: _int64) : _int64 {
+    private def most(a: long, b: long) : long {
         if(a > b) { return a; }
         return b;
     }
 
     /** write `bytes` to the device at `address` */
-    def write(address: _int64, bytes: _int8[]) {
+    def write(address: long, bytes: char[]) {
         messages := new list<i2c_message>();
         messages.add(i2c_message.of_write(bytes));
         transfer(address, messages);
     }
 
     /** read `count` bytes from the device at `address` */
-    def read(address: _int64, count: _int64) : _int8[] {
+    def read(address: long, count: long) : char[] {
         messages := new list<i2c_message>();
         answer := i2c_message.of_read(count);
         messages.add(answer);
@@ -159,7 +159,7 @@ class i2c_bus {
     }
 
     /** write `out`, then read `count` bytes, in one transfer (no STOP between: how a register is read) */
-    def write_read(address: _int64, out: _int8[], count: _int64) : _int8[] {
+    def write_read(address: long, out: char[], count: long) : char[] {
         messages := new list<i2c_message>();
         messages.add(i2c_message.of_write(out));
         answer := i2c_message.of_read(count);
@@ -169,18 +169,18 @@ class i2c_bus {
     }
 
     /** the byte in register `register` of the device at `address` (0 to 255) */
-    def read_register(address: _int64, register: _int64) : _int64 {
-        return write_read(address, new _int8[] { register as _int8 }, 1)[0] & 0xFF;
+    def read_register(address: long, register: long) : long {
+        return write_read(address, new char[] { register as char }, 1)[0] & 0xFF;
     }
 
     /** `count` bytes starting at register `register` */
-    def read_registers(address: _int64, register: _int64, count: _int64) : _int8[] {
-        return write_read(address, new _int8[] { register as _int8 }, count);
+    def read_registers(address: long, register: long, count: long) : char[] {
+        return write_read(address, new char[] { register as char }, count);
     }
 
     /** write `value` (one byte) into register `register` */
-    def write_register(address: _int64, register: _int64, value: _int64) {
-        write(address, new _int8[] { register as _int8, value as _int8 });
+    def write_register(address: long, register: long, value: long) {
+        write(address, new char[] { register as char, value as char });
     }
 
     /**
@@ -188,14 +188,14 @@ class i2c_bus {
      * or for the address ranges where that could confuse a device (0x30-0x37 and 0x50-0x5F, EEPROMs and the like) a
      * one-byte read. False when nothing acknowledges; never throws for a silent address.
      */
-    def answers(address: _int64) : bool {
+    def answers(address: long) : bool {
         must_be_open();
         check_address(address);
         try {
             if((address >= 0x30 && address <= 0x37) || (address >= 0x50 && address <= 0x5F)) {
                 read(address, 1);
             } else {
-                write(address, new _int8[0]);
+                write(address, new char[0]);
             }
             return true;
         } catch(silent: hardware_exception) {
@@ -204,16 +204,16 @@ class i2c_bus {
     }
 
     /** every address from 0x03 to 0x77 that answers (the range i2cdetect scans) */
-    def scan() : list<_int64> {
-        found := new list<_int64>();
-        for(address : _int64 = 0x03; address <= 0x77; address++) {
+    def scan() : list<long> {
+        found := new list<long>();
+        for(address : long = 0x03; address <= 0x77; address++) {
             if(answers(address)) { found.add(address); }
         }
         return found;
     }
 
     /** a reusable transaction with the device at `address`: `out_count` bytes written, then `in_count` read (either may be 0, not both) */
-    def transaction(address: _int64, out_count: _int64, in_count: _int64) : i2c_transaction {
+    def transaction(address: long, out_count: long, in_count: long) : i2c_transaction {
         must_be_open();
         check_address(address);
         return new i2c_transaction(self, address, out_count, in_count);
@@ -233,23 +233,23 @@ class i2c_bus {
 /** one message of an I2C transfer: bytes to write, or room for bytes to read, with the kernel's I2C_M_... flags */
 class i2c_message {
     /** the bytes written, or (after the transfer) the bytes read */
-    data : _int8[];
+    data : char[];
     /** true for a read message */
     is_read : bool = false;
     /** extra I2C_M_... flags (I2C_M_RD is set from is_read) */
-    flags : _int64 = 0;
+    flags : long = 0;
 
-    i2c_message(data: _int8[], is_read: bool, flags: _int64) {
+    i2c_message(data: char[], is_read: bool, flags: long) {
         self->data = data;
         self->is_read = is_read;
         self->flags = flags;
     }
 
     /** a message that writes `bytes` */
-    static def of_write(bytes: _int8[]) : i2c_message { return new i2c_message(bytes, false, 0); }
+    static def of_write(bytes: char[]) : i2c_message { return new i2c_message(bytes, false, 0); }
 
     /** a message that reads `count` bytes */
-    static def of_read(count: _int64) : i2c_message { return new i2c_message(new _int8[count], true, 0); }
+    static def of_read(count: long) : i2c_message { return new i2c_message(new char[count], true, 0); }
 }
 
 /**
@@ -259,38 +259,38 @@ class i2c_message {
  */
 class i2c_transaction {
     /** the bytes written first (out_count of them); fill them before run() */
-    out : _int8[];
+    out : char[];
     /** the bytes read after (in_count of them); read them after run() */
-    into : _int8[];
+    into : char[];
     private bus_ : i2c_bus;
-    private address_ : _int64;
+    private address_ : long;
     private block : c_memory;
-    private out_at : _int64 = 0;
-    private in_at : _int64 = 0;
+    private out_at : long = 0;
+    private in_at : long = 0;
     private closed : bool = false;
 
-    i2c_transaction(bus: i2c_bus, address: _int64, out_count: _int64, in_count: _int64) {
+    i2c_transaction(bus: i2c_bus, address: long, out_count: long, in_count: long) {
         if(out_count < 0 || in_count < 0 || (out_count == 0 && in_count == 0)) {
             throw new illegal_argument_exception("an I2C transaction writes or reads at least one byte (asked: " + out_count + " out, " + in_count + " in)");
         }
         bus_ = bus;
         address_ = address;
-        out = new _int8[out_count];
-        into = new _int8[in_count];
-        pointer_size : _int64 = c_memory.pointer_size();
-        msg_size : _int64 = kernel_abi.i2c_msg_size(pointer_size);
-        count : _int64 = 0;
+        out = new char[out_count];
+        into = new char[in_count];
+        pointer_size : long = c_memory.pointer_size();
+        msg_size : long = kernel_abi.i2c_msg_size(pointer_size);
+        count : long = 0;
         if(out_count > 0) { count++; }
         if(in_count > 0) { count++; }
-        msgs_at : _int64 = kernel_abi.i2c_rdwr_size(pointer_size);
+        msgs_at : long = kernel_abi.i2c_rdwr_size(pointer_size);
         out_at = msgs_at + count * msg_size;
         in_at = out_at + out_count;
         block = new c_memory(in_at + in_count + 1);
         block.put_pointer(0, block.address_at(msgs_at));
         block.put_int32(pointer_size, count);
-        ten_bit : _int64 = 0;
+        ten_bit : long = 0;
         if(address > 0x7F) { ten_bit = kernel_abi.I2C_M_TEN; }
-        slot : _int64 = msgs_at;
+        slot : long = msgs_at;
         if(out_count > 0) {
             block.put_int16(slot, address);
             block.put_int16(slot + kernel_abi.I2C_MSG_FLAGS, ten_bit);
@@ -307,12 +307,12 @@ class i2c_transaction {
     }
 
     /** the device's address */
-    def address() : _int64 { return address_; }
+    def address() : long { return address_; }
 
     /** write `out`, read `into`, in one transfer. Allocates nothing; throws hardware_exception when the device does not answer. */
     def run() {
         if(sizeof(out) > 0) { memcpy(block.address_at(out_at), out, sizeof(out)); }
-        if(libc.ioctl(bus_.fd(), kernel_abi.I2C_RDWR, block.address()) < 0) {
+        if(libc.ioctl(bus_.fd() as int, kernel_abi.I2C_RDWR, block.address()) < 0) {
             throw libc.fail("I2C transaction with 0x" + io_strings.int_to_hex(address_, 2) + " on " + bus_.path());
         }
         if(sizeof(into) > 0) { memcpy(into, block.address_at(in_at), sizeof(into)); }

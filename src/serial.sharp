@@ -29,57 +29,57 @@ class serial_port {
     extern "windows:kernel32" {
         static def CreateFileA(path: string, access: c_uint, share: c_uint, security: pointer, disposition: c_uint, flags: c_uint, template: pointer) : pointer;
         static def CloseHandle(handle: pointer) : c_int;
-        static def ReadFile(handle: pointer, into: _int8[], count: c_uint, got: _int32[], overlapped: pointer) : c_int;
-        static def WriteFile(handle: pointer, from: _int8[], count: c_uint, written: _int32[], overlapped: pointer) : c_int;
-        static def GetCommState(handle: pointer, dcb: _int8[]) : c_int;
-        static def SetCommState(handle: pointer, dcb: _int8[]) : c_int;
-        static def SetCommTimeouts(handle: pointer, timeouts: _int8[]) : c_int;
-        static def ClearCommError(handle: pointer, errors: _int32[], status: _int8[]) : c_int;
+        static def ReadFile(handle: pointer, into: char[], count: c_uint, got: int[], overlapped: pointer) : c_int;
+        static def WriteFile(handle: pointer, from: char[], count: c_uint, written: int[], overlapped: pointer) : c_int;
+        static def GetCommState(handle: pointer, dcb: char[]) : c_int;
+        static def SetCommState(handle: pointer, dcb: char[]) : c_int;
+        static def SetCommTimeouts(handle: pointer, timeouts: char[]) : c_int;
+        static def ClearCommError(handle: pointer, errors: int[], status: char[]) : c_int;
         static def PurgeComm(handle: pointer, flags: c_uint) : c_int;
         static def FlushFileBuffers(handle: pointer) : c_int;
         static def GetLastError() : c_uint;
     }
 
     // macOS termios (sys/termios.h): 8-byte flag words, c_cc[20], speeds as plain numbers
-    private static const MAC_TERMIOS_SIZE : _int64 = 72;
-    private static const MAC_CC : _int64 = 32;
-    private static const MAC_NCCS : _int64 = 20;
-    private static const MAC_VMIN : _int64 = 16;
-    private static const MAC_VTIME : _int64 = 17;
-    private static const MAC_IGNBRK : _int64 = 1;
-    private static const MAC_INPCK : _int64 = 16;
-    private static const MAC_ISTRIP : _int64 = 32;
-    private static const MAC_IXON : _int64 = 512;
-    private static const MAC_IXOFF : _int64 = 1024;
-    private static const MAC_IXANY : _int64 = 2048;
-    private static const MAC_CSIZE : _int64 = 768;
-    private static const MAC_CS5 : _int64 = 0;
-    private static const MAC_CS6 : _int64 = 256;
-    private static const MAC_CS7 : _int64 = 512;
-    private static const MAC_CS8 : _int64 = 768;
-    private static const MAC_CSTOPB : _int64 = 1024;
-    private static const MAC_CREAD : _int64 = 2048;
-    private static const MAC_PARENB : _int64 = 4096;
-    private static const MAC_PARODD : _int64 = 8192;
-    private static const MAC_CLOCAL : _int64 = 32768;
-    private static const MAC_CRTSCTS : _int64 = 196608;
-    private static const MAC_TIOCINQ : _int64 = 1074030207;      // FIONREAD
-    private static const MAC_TIOCOUTQ : _int64 = 1074033779;
+    private static const MAC_TERMIOS_SIZE : long = 72;
+    private static const MAC_CC : long = 32;
+    private static const MAC_NCCS : long = 20;
+    private static const MAC_VMIN : long = 16;
+    private static const MAC_VTIME : long = 17;
+    private static const MAC_IGNBRK : long = 1;
+    private static const MAC_INPCK : long = 16;
+    private static const MAC_ISTRIP : long = 32;
+    private static const MAC_IXON : long = 512;
+    private static const MAC_IXOFF : long = 1024;
+    private static const MAC_IXANY : long = 2048;
+    private static const MAC_CSIZE : long = 768;
+    private static const MAC_CS5 : long = 0;
+    private static const MAC_CS6 : long = 256;
+    private static const MAC_CS7 : long = 512;
+    private static const MAC_CS8 : long = 768;
+    private static const MAC_CSTOPB : long = 1024;
+    private static const MAC_CREAD : long = 2048;
+    private static const MAC_PARENB : long = 4096;
+    private static const MAC_PARODD : long = 8192;
+    private static const MAC_CLOCAL : long = 32768;
+    private static const MAC_CRTSCTS : long = 196608;
+    private static const MAC_TIOCINQ : long = 1074030207;      // FIONREAD
+    private static const MAC_TIOCOUTQ : long = 1074033779;
 
     private path_ : string;
-    private fd_ : _int64 = -1;
-    private handle_ : _int64 = -1;
-    private baud_ : _int64;
-    private data_bits_ : _int64 = 8;
+    private fd_ : long = -1;
+    private handle_ : long = -1;
+    private baud_ : long;
+    private data_bits_ : long = 8;
     private parity_ : parity = parity.none;
-    private stop_bits_ : _int64 = 1;
+    private stop_bits_ : long = 1;
     private xon_xoff_ : bool = false;
     private rts_cts_ : bool = false;
-    private vmin_ : _int64 = 0;
-    private vtime_tenths : _int64 = 0;
+    private vmin_ : long = 0;
+    private vtime_tenths : long = 0;
 
     /** open `path` ("/dev/ttyUSB0", "COM3") at `baud`, 8N1, no flow control; throws hardware_exception when it is not there or refused */
-    serial_port(path: string, baud: _int64) {
+    serial_port(path: string, baud: long) {
         path_ = path;
         baud_ = baud;
         open();
@@ -116,8 +116,8 @@ class serial_port {
     static def all() : list<string> {
         found := new list<string>();
         if(libc.is_windows()) {
-            for(n : _int64 = 1; n <= 32; n++) {
-                handle : _int64 = CreateFileA("\\\\.\\COM" + n, 0xC0000000, 0, 0, 3, 0, 0);
+            for(n : long = 1; n <= 32; n++) {
+                handle : long = CreateFileA("\\\\.\\COM" + n, 0xC0000000, 0, 0, 3, 0, 0);
                 if(handle != -1 && handle != 0) {
                     CloseHandle(handle);
                     found.add("COM" + n);
@@ -143,21 +143,21 @@ class serial_port {
 
     // ---- termios (Linux, macOS)
 
-    private def flag_width() : _int64 {
+    private def flag_width() : long {
         if(libc.is_mac()) { return 8; }
         return 4;
     }
 
-    private def flag_at(settings: _int8[], index: _int64) : _int64 {
+    private def flag_at(settings: char[], index: long) : long {
         if(libc.is_mac()) { return kernel_abi.u64_at(settings, index * 8); }
         return kernel_abi.u32_at(settings, index * 4);
     }
 
-    private def put_flag(settings: _int8[], index: _int64, value: _int64) {
+    private def put_flag(settings: char[], index: long, value: long) {
         if(libc.is_mac()) { kernel_abi.put_u64(settings, index * 8, value); } else { kernel_abi.put_u32(settings, index * 4, value); }
     }
 
-    private def termios_size() : _int64 {
+    private def termios_size() : long {
         if(libc.is_mac()) { return MAC_TERMIOS_SIZE; }
         return kernel_abi.TERMIOS_SIZE;
     }
@@ -166,9 +166,9 @@ class serial_port {
     private def apply_termios() {
         must_be_open();
         mac : bool = libc.is_mac();
-        settings := new _int8[termios_size()];
-        if(libc.tcgetattr(fd_, settings) < 0) { throw libc.fail("reading the settings of " + path_); }
-        iflag : _int64 = MAC_IGNBRK;
+        settings := new char[termios_size()];
+        if(libc.tcgetattr(fd_ as int, settings) < 0) { throw libc.fail("reading the settings of " + path_); }
+        iflag : long = MAC_IGNBRK;
         if(!mac) { iflag = kernel_abi.IGNBRK; }
         if(parity_ != parity.none) {
             if(mac) { iflag = iflag | MAC_INPCK | MAC_ISTRIP; } else { iflag = iflag | kernel_abi.INPCK | kernel_abi.ISTRIP; }
@@ -176,7 +176,7 @@ class serial_port {
         if(xon_xoff_) {
             if(mac) { iflag = iflag | MAC_IXON | MAC_IXOFF; } else { iflag = iflag | kernel_abi.IXON | kernel_abi.IXOFF; }
         }
-        cflag : _int64 = 0;
+        cflag : long = 0;
         if(mac) {
             cflag = MAC_CREAD | MAC_CLOCAL;
             if(data_bits_ == 5) { cflag = cflag | MAC_CS5; } else if(data_bits_ == 6) { cflag = cflag | MAC_CS6; } else if(data_bits_ == 7) { cflag = cflag | MAC_CS7; } else { cflag = cflag | MAC_CS8; }
@@ -197,33 +197,33 @@ class serial_port {
         put_flag(settings, 1, 0);           // c_oflag: raw output
         put_flag(settings, 2, cflag);
         put_flag(settings, 3, 0);           // c_lflag: raw input, no echo, no signals
-        cc_at : _int64 = kernel_abi.TERMIOS_CC;
-        cc_count : _int64 = kernel_abi.NCCS;
-        vmin_at : _int64 = kernel_abi.VMIN;
-        vtime_at : _int64 = kernel_abi.VTIME;
+        cc_at : long = kernel_abi.TERMIOS_CC;
+        cc_count : long = kernel_abi.NCCS;
+        vmin_at : long = kernel_abi.VMIN;
+        vtime_at : long = kernel_abi.VTIME;
         if(mac) { cc_at = MAC_CC; cc_count = MAC_NCCS; vmin_at = MAC_VMIN; vtime_at = MAC_VTIME; }
-        for(i : _int64 = 0; i < cc_count; i++) { settings[cc_at + i] = 0; }
-        settings[cc_at + vmin_at] = vmin_ as _int8;
-        settings[cc_at + vtime_at] = vtime_tenths as _int8;
-        speed : _int64 = baud_;
+        for(i : long = 0; i < cc_count; i++) { settings[cc_at + i] = 0; }
+        settings[cc_at + vmin_at] = vmin_ as char;
+        settings[cc_at + vtime_at] = vtime_tenths as char;
+        speed : long = baud_;
         if(!mac) { speed = kernel_abi.baud_code(baud_); }
         if(libc.cfsetispeed(settings, speed) < 0) { throw libc.fail("setting the input speed of " + path_); }
         if(libc.cfsetospeed(settings, speed) < 0) { throw libc.fail("setting the output speed of " + path_); }
-        if(libc.tcsetattr(fd_, kernel_abi.TCSANOW, settings) < 0) { throw libc.fail("setting " + path_); }
+        if(libc.tcsetattr(fd_ as int, kernel_abi.TCSANOW, settings) < 0) { throw libc.fail("setting " + path_); }
     }
 
     // ---- Windows
 
     private def apply_windows() {
-        dcb := new _int8[28];
+        dcb := new char[28];
         kernel_abi.put_u32(dcb, 0, 28);
         if(GetCommState(handle_, dcb) == 0) {
-            code : _int64 = GetLastError();
+            code : long = GetLastError();
             close();
             throw new hardware_exception("reading the settings of " + path_ + ": Windows error " + code);
         }
         kernel_abi.put_u32(dcb, 4, baud_);
-        flags : _int64 = 1;                                     // fBinary
+        flags : long = 1;                                     // fBinary
         flags = flags | (1 << 4);                               // fDtrControl = DTR_CONTROL_ENABLE
         if(parity_ != parity.none) { flags = flags | 2; }       // fParity
         if(xon_xoff_) { flags = flags | (1 << 8) | (1 << 9); }  // fOutX, fInX
@@ -232,13 +232,13 @@ class serial_port {
         kernel_abi.put_u32(dcb, 8, flags);
         kernel_abi.put_u16(dcb, 14, 2048);                      // XonLim
         kernel_abi.put_u16(dcb, 16, 512);                       // XoffLim
-        dcb[18] = data_bits_ as _int8;
+        dcb[18] = data_bits_ as char;
         if(parity_ == parity.odd) { dcb[19] = 1; } else if(parity_ == parity.even) { dcb[19] = 2; } else { dcb[19] = 0; }
         if(stop_bits_ == 2) { dcb[20] = 2; } else { dcb[20] = 0; }
         dcb[21] = 0x11;                                         // XonChar
         dcb[22] = 0x13;                                         // XoffChar
         if(SetCommState(handle_, dcb) == 0) {
-            code : _int64 = GetLastError();
+            code : long = GetLastError();
             close();
             throw new hardware_exception("setting " + path_ + " to " + baud_ + " baud: Windows error " + code);
         }
@@ -246,8 +246,8 @@ class serial_port {
     }
 
     /** COMMTIMEOUTS: wait `total_ms` for the whole read (0: as termios vmin/vtime would, which Windows cannot do exactly: no timeout) */
-    private def windows_timeouts(total_ms: _int64) {
-        timeouts := new _int8[20];
+    private def windows_timeouts(total_ms: long) {
+        timeouts := new char[20];
         if(total_ms > 0) {
             kernel_abi.put_u32(timeouts, 8, total_ms);              // ReadTotalTimeoutConstant
         } else if(vmin_ == 0 && vtime_tenths == 0) {
@@ -261,10 +261,10 @@ class serial_port {
     // ---- settings
 
     /** the baud rate */
-    def baud() : _int64 { return baud_; }
+    def baud() : long { return baud_; }
 
     /** set the baud rate (one termios knows, on Linux) */
-    def baud(rate: _int64) : self {
+    def baud(rate: long) : self {
         if(rate <= 0) { throw new illegal_argument_exception("a baud rate is above 0, not " + rate); }
         if(libc.is_linux() && kernel_abi.baud_code(rate) < 0) { throw new illegal_argument_exception("termios has no setting for " + rate + " baud"); }
         baud_ = rate;
@@ -272,10 +272,10 @@ class serial_port {
     }
 
     /** the data bits, 5 to 8 */
-    def data_bits() : _int64 { return data_bits_; }
+    def data_bits() : long { return data_bits_; }
 
     /** set the data bits, 5 to 8 */
-    def data_bits(bits: _int64) : self {
+    def data_bits(bits: long) : self {
         if(bits < 5 || bits > 8) { throw new illegal_argument_exception("data bits are 5, 6, 7 or 8, not " + bits); }
         data_bits_ = bits;
         return reapply();
@@ -291,10 +291,10 @@ class serial_port {
     }
 
     /** the stop bits, 1 or 2 */
-    def stop_bits() : _int64 { return stop_bits_; }
+    def stop_bits() : long { return stop_bits_; }
 
     /** set the stop bits, 1 or 2 */
-    def stop_bits(bits: _int64) : self {
+    def stop_bits(bits: long) : self {
         if(bits != 1 && bits != 2) { throw new illegal_argument_exception("stop bits are 1 or 2, not " + bits); }
         stop_bits_ = bits;
         return reapply();
@@ -319,22 +319,22 @@ class serial_port {
     def is_rts_cts() : bool { return rts_cts_; }
 
     /** termios VMIN: how many bytes a read without a timeout waits for at least (0 to 255) */
-    def vmin() : _int64 { return vmin_; }
+    def vmin() : long { return vmin_; }
 
     /** set VMIN */
-    def vmin(count: _int64) : self {
+    def vmin(count: long) : self {
         if(count < 0 || count > 255) { throw new illegal_argument_exception("vmin is 0 to 255, not " + count); }
         vmin_ = count;
         return reapply();
     }
 
     /** termios VTIME in seconds: how long a read without a timeout waits between bytes (0 to 25.5, in tenths) */
-    def vtime() : decimal { return vtime_tenths / 10.0; }
+    def vtime() : double { return vtime_tenths / 10.0; }
 
     /** set VTIME in seconds (rounded to a tenth) */
-    def vtime(seconds: decimal) : self {
+    def vtime(seconds: double) : self {
         if(seconds < 0 || seconds > 25.5) { throw new illegal_argument_exception("vtime is 0 to 25.5 seconds, not " + seconds); }
-        vtime_tenths = (seconds * 10 + 0.5) as _int64;
+        vtime_tenths = (seconds * 10 + 0.5) as long;
         return reapply();
     }
 
@@ -348,7 +348,7 @@ class serial_port {
     def path() : string { return path_; }
 
     /** the file descriptor (Linux, macOS), or the handle (Windows); -1 when closed */
-    def fd() : _int64 {
+    def fd() : long {
         if(libc.is_windows()) { return handle_; }
         return fd_;
     }
@@ -362,7 +362,7 @@ class serial_port {
      * Read up to `count` bytes. Without a timeout the read follows vmin() and vtime(): with both 0 (the default)
      * it returns at once with what is there, maybe nothing. The answer is as long as what was read.
      */
-    def read(count: _int64) : _int8[] {
+    def read(count: long) : char[] {
         return read(count, -1);
     }
 
@@ -370,98 +370,98 @@ class serial_port {
      * Read up to `count` bytes within `timeout_seconds` (0: only what is there now; below 0: the vmin / vtime
      * rules). Reading stops when `count` bytes are in or the time is up; the answer is as long as what was read.
      */
-    def read(count: _int64, timeout_seconds: decimal) : _int8[] {
+    def read(count: long, timeout_seconds: double) : char[] {
         must_be_open();
         if(count < 0) { throw new illegal_argument_exception("a read is of 0 bytes or more, not " + count); }
-        buffer := new _int8[count];
-        got : _int64 = 0;
+        buffer := new char[count];
+        got : long = 0;
         if(libc.is_windows()) {
             got = read_windows(buffer, count, timeout_seconds);
         } else {
             got = read_termios(buffer, count, timeout_seconds);
         }
         if(got == count) { return buffer; }
-        answer := new _int8[got];
-        for(i : _int64 = 0; i < got; i++) { answer[i] = buffer[i]; }
+        answer := new char[got];
+        for(i : long = 0; i < got; i++) { answer[i] = buffer[i]; }
         return answer;
     }
 
-    private def read_termios(buffer: _int8[], count: _int64, timeout_seconds: decimal) : _int64 {
-        got : _int64 = 0;
+    private def read_termios(buffer: char[], count: long, timeout_seconds: double) : long {
+        got : long = 0;
         if(timeout_seconds < 0) {
             while(got < count) {
-                chunk := new _int8[count - got];
-                n : _int64 = libc.read(fd_, chunk, count - got);
+                chunk := new char[count - got];
+                n : long = libc.read(fd_ as int, chunk, count - got);
                 if(n < 0) { throw libc.fail("reading " + path_); }
                 if(n == 0) { break; }
-                for(i : _int64 = 0; i < n; i++) { buffer[got + i] = chunk[i]; }
+                for(i : long = 0; i < n; i++) { buffer[got + i] = chunk[i]; }
                 got += n;
                 if(vmin_ == 0 && vtime_tenths == 0) { break; }
                 if(got >= vmin_) { break; }
             }
             return got;
         }
-        deadline : _int64 = nano_time().value + ((timeout_seconds * 1000000000) as _int64);
+        deadline : long = nano_time() + ((timeout_seconds * 1000000000) as long);
         while(got < count) {
-            left_ms : _int64 = (deadline - nano_time().value) / 1000000;
+            left_ms : long = (deadline - nano_time()) / 1000000;
             if(left_ms < 0) { left_ms = 0; }
-            ready : _int64 = libc.poll_one(fd_, kernel_abi.POLLIN | kernel_abi.POLLPRI, left_ms);
+            ready : long = libc.poll_one(fd_, kernel_abi.POLLIN | kernel_abi.POLLPRI, left_ms);
             if(ready < 0) { throw libc.fail("waiting for " + path_); }
             if(ready == 0) { break; }
-            chunk := new _int8[count - got];
-            n : _int64 = libc.read(fd_, chunk, count - got);
+            chunk := new char[count - got];
+            n : long = libc.read(fd_ as int, chunk, count - got);
             if(n < 0) { throw libc.fail("reading " + path_); }
-            for(i : _int64 = 0; i < n; i++) { buffer[got + i] = chunk[i]; }
+            for(i : long = 0; i < n; i++) { buffer[got + i] = chunk[i]; }
             got += n;
             if(left_ms == 0) { break; }
         }
         return got;
     }
 
-    private def read_windows(buffer: _int8[], count: _int64, timeout_seconds: decimal) : _int64 {
+    private def read_windows(buffer: char[], count: long, timeout_seconds: double) : long {
         if(timeout_seconds >= 0) {
-            ms : _int64 = (timeout_seconds * 1000) as _int64;
+            ms : long = (timeout_seconds * 1000) as long;
             if(ms == 0) { ms = 1; }
             windows_timeouts(ms);
         } else {
             windows_timeouts(0);
         }
-        got := new _int32[1];
-        if(ReadFile(handle_, buffer, count, got, 0) == 0) { throw new hardware_exception("reading " + path_ + ": Windows error " + GetLastError()); }
+        got := new int[1];
+        if(ReadFile(handle_, buffer, count as uint, got, 0) == 0) { throw new hardware_exception("reading " + path_ + ": Windows error " + GetLastError()); }
         return got[0];
     }
 
     /** write `bytes`; how many went out (all of them, unless the port is in flow control and refuses) */
-    def write(bytes: _int8[]) : _int64 {
+    def write(bytes: char[]) : long {
         must_be_open();
         if(libc.is_windows()) {
-            written := new _int32[1];
+            written := new int[1];
             if(WriteFile(handle_, bytes, sizeof(bytes), written, 0) == 0) { throw new hardware_exception("writing " + path_ + ": Windows error " + GetLastError()); }
             return written[0];
         }
-        n : _int64 = libc.write(fd_, bytes, sizeof(bytes));
+        n : long = libc.write(fd_ as int, bytes, sizeof(bytes));
         if(n < 0) { throw libc.fail("writing " + path_); }
         return n;
     }
 
     /** write `text` (its UTF-8 bytes) */
-    def write(text: string) : _int64 {
+    def write(text: string) : long {
         return write(text.data!!);
     }
 
     /** read up to `count` bytes within `timeout_seconds`, as text */
-    def read_text(count: _int64, timeout_seconds: decimal) : string {
+    def read_text(count: long, timeout_seconds: double) : string {
         bytes := read(count, timeout_seconds);
         if(sizeof(bytes) == 0) { return ""; }
         return new string(bytes, 0, sizeof(bytes));
     }
 
     /** the bytes up to and without the next line end ("\n", a "\r" before it dropped), or what came within `timeout_seconds` */
-    def read_line(timeout_seconds: decimal) : string {
+    def read_line(timeout_seconds: double) : string {
         line := new string_builder();
-        deadline : _int64 = nano_time().value + ((timeout_seconds * 1000000000) as _int64);
+        deadline : long = nano_time() + ((timeout_seconds * 1000000000) as long);
         while(true) {
-            left : decimal = (deadline - nano_time().value) / 1000000000.0;
+            left : double = (deadline - nano_time()) / 1000000000.0;
             if(left < 0) { break; }
             one := read(1, left);
             if(sizeof(one) == 0) { break; }
@@ -472,19 +472,19 @@ class serial_port {
     }
 
     /** is there something to read within `timeout_seconds` (0: now; below 0: wait as long as it takes)? */
-    def poll(timeout_seconds: decimal) : bool {
+    def poll(timeout_seconds: double) : bool {
         must_be_open();
         if(libc.is_windows()) {
-            deadline : _int64 = nano_time().value + ((timeout_seconds * 1000000000) as _int64);
+            deadline : long = nano_time() + ((timeout_seconds * 1000000000) as long);
             while(true) {
                 if(input_waiting() > 0) { return true; }
-                if(timeout_seconds >= 0 && nano_time().value >= deadline) { return false; }
+                if(timeout_seconds >= 0 && nano_time() >= deadline) { return false; }
                 thread.sleep(5);
             }
         }
-        ms : _int64 = -1;
-        if(timeout_seconds >= 0) { ms = (timeout_seconds * 1000) as _int64; }
-        ready : _int64 = libc.poll_one(fd_, kernel_abi.POLLIN | kernel_abi.POLLPRI, ms);
+        ms : long = -1;
+        if(timeout_seconds >= 0) { ms = (timeout_seconds * 1000) as long; }
+        ready : long = libc.poll_one(fd_, kernel_abi.POLLIN | kernel_abi.POLLPRI, ms);
         if(ready < 0) { throw libc.fail("polling " + path_); }
         return ready != 0;
     }
@@ -493,7 +493,7 @@ class serial_port {
     def flush() : self {
         must_be_open();
         if(libc.is_windows()) { FlushFileBuffers(handle_); return self; }
-        if(libc.tcdrain(fd_) < 0) { throw libc.fail("flushing " + path_); }
+        if(libc.tcdrain(fd_ as int) < 0) { throw libc.fail("flushing " + path_); }
         return self;
     }
 
@@ -501,39 +501,39 @@ class serial_port {
     def discard() : self {
         must_be_open();
         if(libc.is_windows()) { PurgeComm(handle_, 12); return self; }
-        if(libc.tcflush(fd_, kernel_abi.TCIOFLUSH) < 0) { throw libc.fail("discarding the buffers of " + path_); }
+        if(libc.tcflush(fd_ as int, kernel_abi.TCIOFLUSH) < 0) { throw libc.fail("discarding the buffers of " + path_); }
         return self;
     }
 
     /** bytes received and not yet read */
-    def input_waiting() : _int64 {
+    def input_waiting() : long {
         must_be_open();
         if(libc.is_windows()) {
-            errors := new _int32[1];
-            status := new _int8[12];
+            errors := new int[1];
+            status := new char[12];
             if(ClearCommError(handle_, errors, status) == 0) { throw new hardware_exception("asking " + path_ + " what waits: Windows error " + GetLastError()); }
             return kernel_abi.u32_at(status, 4);
         }
-        count := new _int32[1];
-        request : _int64 = kernel_abi.TIOCINQ;
+        count := new int[1];
+        request : long = kernel_abi.TIOCINQ;
         if(libc.is_mac()) { request = MAC_TIOCINQ; }
-        if(libc.ioctl(fd_, request, count) < 0) { throw libc.fail("asking " + path_ + " what waits (TIOCINQ)"); }
+        if(libc.ioctl(fd_ as int, request, count) < 0) { throw libc.fail("asking " + path_ + " what waits (TIOCINQ)"); }
         return count[0];
     }
 
     /** bytes written and not yet sent */
-    def output_waiting() : _int64 {
+    def output_waiting() : long {
         must_be_open();
         if(libc.is_windows()) {
-            errors := new _int32[1];
-            status := new _int8[12];
+            errors := new int[1];
+            status := new char[12];
             if(ClearCommError(handle_, errors, status) == 0) { throw new hardware_exception("asking " + path_ + " what is unsent: Windows error " + GetLastError()); }
             return kernel_abi.u32_at(status, 8);
         }
-        count := new _int32[1];
-        request : _int64 = kernel_abi.TIOCOUTQ;
+        count := new int[1];
+        request : long = kernel_abi.TIOCOUTQ;
         if(libc.is_mac()) { request = MAC_TIOCOUTQ; }
-        if(libc.ioctl(fd_, request, count) < 0) { throw libc.fail("asking " + path_ + " what is unsent (TIOCOUTQ)"); }
+        if(libc.ioctl(fd_ as int, request, count) < 0) { throw libc.fail("asking " + path_ + " what is unsent (TIOCOUTQ)"); }
         return count[0];
     }
 

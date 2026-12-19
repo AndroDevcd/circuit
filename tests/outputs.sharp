@@ -15,11 +15,11 @@ def values_of(p: mock_pin) : string {
 }
 
 /** "" when the pin went through `expected` (time, value pairs) within 50 ms and 0.01 of the value, else what differed */
-def times_differ(p: mock_pin, expected: decimal[]) : string {
+def times_differ(p: mock_pin, expected: double[]) : string {
     states := p.states();
-    count : _int64 = sizeof(expected) / 2;
+    count : long = sizeof(expected) / 2;
     if(states.size() < count) { return "only " + states.size() + " states, " + count + " expected: " + values_of(p); }
-    for(i : _int64 = 0; i < count; i++) {
+    for(i : long = 0; i < count; i++) {
         s := states.at(i);
         if(abs(s.time - expected[2 * i]) > 0.05) { return "state " + i + " came after " + s.time + " s, not " + expected[2 * i]; }
         if(abs(s.value - expected[2 * i + 1]) > 0.01) { return "state " + i + " is " + s.value + ", not " + expected[2 * i + 1]; }
@@ -28,8 +28,8 @@ def times_differ(p: mock_pin, expected: decimal[]) : string {
 }
 
 /** the fade sequence of gpiozero for a 0.2 s fade in and out, as time, value pairs */
-def fade_expectation() : decimal[] {
-    return new decimal[] { 0, 0, 0.04, 0.2, 0.04, 0.4, 0.04, 0.6, 0.04, 0.8, 0.04, 1, 0.04, 0.8, 0.04, 0.6, 0.04, 0.4, 0.04, 0.2, 0.04, 0,
+def fade_expectation() : double[] {
+    return new double[] { 0, 0, 0.04, 0.2, 0.04, 0.4, 0.04, 0.6, 0.04, 0.8, 0.04, 1, 0.04, 0.8, 0.04, 0.6, 0.04, 0.4, 0.04, 0.2, 0.04, 0,
         0.04, 0.2, 0.04, 0.4, 0.04, 0.6, 0.04, 0.8, 0.04, 1, 0.04, 0.8, 0.04, 0.6, 0.04, 0.4, 0.04, 0.2, 0.04, 0 };
 }
 
@@ -90,13 +90,13 @@ tests "circuit.outputs" {
             pins := test_pins();
             p := pins.mock(4);
             out := new led(4);
-            start : _int64 = nano_time().value;
+            start : long = nano_time();
             running := out.blink(0.1, 0.1, 2);
-            expect_true(nano_time().value - start < 50000000);
+            expect_true(nano_time() - start < 50000000);
             running.join();
-            taken : decimal = (nano_time().value - start) / 1000000000.0;
+            taken : double = (nano_time() - start) / 1000000000.0;
             expect_true(abs(taken - 0.4) < 0.1);
-            expect(times_differ(p, new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect(times_differ(p, new double[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
             expect_false(out.is_blinking());
             out.close();
         }
@@ -187,11 +187,11 @@ tests "circuit.outputs" {
             p := pins.mock(4);
             out := new pwm_led(4);
             out.blink(0.1, 0.1, 2).join();
-            expect(times_differ(p, new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect(times_differ(p, new double[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
             p.clear_states();
-            start : _int64 = nano_time().value;
+            start : long = nano_time();
             out.blink(0, 0, 0.2, 0.2, 2).join();
-            taken : decimal = (nano_time().value - start) / 1000000000.0;
+            taken : double = (nano_time() - start) / 1000000000.0;
             expect_true(abs(taken - 0.8) < 0.2);
             expect(times_differ(p, fade_expectation())).should_be("");
             p.clear_states();
@@ -257,8 +257,8 @@ tests "circuit.outputs" {
             pins := test_pins();
             lamp := new rgb_led(4, 5, 6);
             lamp.blink(0.1, 0.1, 2).join();
-            expect(times_differ(pins.mock(4), new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
-            expect(times_differ(pins.mock(6), new decimal[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect(times_differ(pins.mock(4), new double[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
+            expect(times_differ(pins.mock(6), new double[] { 0, 0, 0, 1, 0.1, 0, 0.1, 1, 0.1, 0 })).should_be("");
             pins.mock(4).clear_states();
             lamp.pulse(0.2, 0.2, 2).join();
             expect(times_differ(pins.mock(4), fade_expectation())).should_be("");

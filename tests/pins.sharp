@@ -123,12 +123,12 @@ tests "circuit.pins" {
         test "edges: the handler is called for the edges chosen, with the time and the state" {
             pins := test_pins();
             p := pins.mock(2);
-            fired := new list<decimal>();
+            fired := new list<double>();
             p.set_function(input);
             p.set_edges(both);
             p.drive_low();
             expect(p.state()).should_be(0);
-            p.set_when_changed({ moment: decimal, state: decimal -> fired.add(state); });
+            p.set_when_changed({ moment: double, state: double -> fired.add(state); });
             p.drive_high();
             expect(p.state()).should_be(1);
             expect(fired.size()).should_be(1);
@@ -250,10 +250,10 @@ tests "circuit.pins" {
         }
         test "the 40-pin header: GPIO to physical pin, as gpiozero's PLUS_J8" {
             b := board.named("Raspberry Pi 4 Model B");
-            rows := new _int64[] { 2, 3, 3, 5, 4, 7, 14, 8, 15, 10, 17, 11, 18, 12, 27, 13, 22, 15, 23, 16, 24, 18, 10, 19, 9, 21,
+            rows := new long[] { 2, 3, 3, 5, 4, 7, 14, 8, 15, 10, 17, 11, 18, 12, 27, 13, 22, 15, 23, 16, 24, 18, 10, 19, 9, 21,
                 25, 22, 11, 23, 8, 24, 7, 26, 0, 27, 1, 28, 5, 29, 6, 31, 12, 32, 13, 33, 19, 35, 16, 36, 26, 37, 20, 38, 21, 40 };
             wrong := new list<string>();
-            for(i : _int64 = 0; i < sizeof(rows); i += 2) {
+            for(i : long = 0; i < sizeof(rows); i += 2) {
                 if(b.header_pin(rows[i]) != rows[i + 1]) { wrong.add("GPIO" + rows[i] + " at " + b.header_pin(rows[i]) + " not " + rows[i + 1]); }
             }
             expect(io_strings.join(wrong, "; ")).should_be("");

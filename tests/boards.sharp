@@ -8,7 +8,7 @@ import ( std.testing, std.io, std.math, circuit )
  */
 
 /** the states of three pins as "1,0,1" */
-def three(pins: mock_pin_factory, a: _int64, b: _int64, c: _int64) : string {
+def three(pins: mock_pin_factory, a: long, b: long, c: long) : string {
     return "" + pins.mock(a).state() + "," + pins.mock(b).state() + "," + pins.mock(c).state();
 }
 
@@ -23,9 +23,9 @@ tests "circuit.boards" {
     tests "led_board" {
         test "a board without pins is refused; a PWM board has PWM LEDs in order" {
             pins := test_pins();
-            expect_throws<illegal_argument_exception>() { led_board.of(new _int64[0]); };
-            expect_throws<illegal_argument_exception>() { led_board.pwm(new _int64[0]); };
-            lights := led_board.pwm(new _int64[] { 2, 3, 4 });
+            expect_throws<illegal_argument_exception>() { led_board.of(new long[0]); };
+            expect_throws<illegal_argument_exception>() { led_board.pwm(new long[0]); };
+            lights := led_board.pwm(new long[] { 2, 3, 4 });
             expect(lights.count()).should_be(3);
             expect_true(lights.led(0) is pwm_led);
             expect_true(lights.is_pwm());
@@ -77,16 +77,16 @@ tests "circuit.boards" {
             pins := test_pins();
             lights := new led_board(2, 3, 4);
             expect(io_strings.join(values_text(lights), ",")).should_be("0,0,0");
-            lights.set_values(new decimal[] { 0, 1, 0 });
+            lights.set_values(new double[] { 0, 1, 0 });
             expect(io_strings.join(values_text(lights), ",")).should_be("0,1,0");
-            expect_throws<illegal_argument_exception>() { lights.set_values(new decimal[] { 0.5, 0, 0 }); };
-            expect_throws<illegal_argument_exception>() { lights.set_values(new decimal[] { 1, 0 }); };
+            expect_throws<illegal_argument_exception>() { lights.set_values(new double[] { 0.5, 0, 0 }); };
+            expect_throws<illegal_argument_exception>() { lights.set_values(new double[] { 1, 0 }); };
             lights.close();
-            dim := led_board.pwm(new _int64[] { 2, 3, 4 });
-            dim.set_values(new decimal[] { 0.5, 0, 0.75 });
+            dim := led_board.pwm(new long[] { 2, 3, 4 });
+            dim.set_values(new double[] { 0.5, 0, 0.75 });
             expect(io_strings.join(values_text(dim), ",")).should_be("0.5,0,0.75");
-            expect_throws<illegal_argument_exception>() { dim.set_values(new decimal[] { -1, 0, 0 }); };
-            expect_throws<illegal_argument_exception>() { dim.set_values(new decimal[] { 0, 2, 0 }); };
+            expect_throws<illegal_argument_exception>() { dim.set_values(new double[] { -1, 0, 0 }); };
+            expect_throws<illegal_argument_exception>() { dim.set_values(new double[] { 0, 2, 0 }); };
             dim.set_value(1);
             expect(dim.value()).should_be(1);
         }
@@ -108,7 +108,7 @@ tests "circuit.boards" {
             lights.off();
             expect(values_of(pins.mock(5))).should_be("0,1,0");
             lights.close();
-            dim := led_board.pwm(new _int64[] { 4, 5 });
+            dim := led_board.pwm(new long[] { 4, 5 });
             dim.pulse(0.2, 0.2, 1).join();
             expect_true(pins.mock(4).values().size() > 8);
             dim.close();
@@ -166,7 +166,7 @@ tests "circuit.boards" {
         }
         test "a PWM bar lights the last LED partly" {
             pins := test_pins();
-            bar := led_bar.pwm(new _int64[] { 2, 3, 4 });
+            bar := led_bar.pwm(new long[] { 2, 3, 4 });
             expect_true(bar.led(0) is pwm_led);
             bar.set_value(0.5);
             expect(bar.value()).should_be(0.5);
@@ -189,7 +189,7 @@ tests "circuit.boards" {
             expect_throws<illegal_argument_exception>() { bar.set_value(2); };
             expect_throws<illegal_argument_exception>() { bar.lit_count(-4); };
             expect_throws<illegal_argument_exception>() { bar.lit_count(4); };
-            expect_throws<illegal_argument_exception>() { led_bar.of(new _int64[0]); };
+            expect_throws<illegal_argument_exception>() { led_bar.of(new long[0]); };
         }
     }
 

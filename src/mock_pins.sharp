@@ -5,11 +5,11 @@ import ( std.io, std.io.coroutines, std.testing, std.system )
 /** one state a mock pin went through: how long after the one before, and the state (0 / 1, or a duty cycle) */
 class pin_state {
     /** seconds since the previous state */
-    time : decimal;
+    time : double;
     /** the state */
-    value : decimal;
+    value : double;
 
-    pin_state(time: decimal, value: decimal) {
+    pin_state(time: double, value: double) {
         self->time = time;
         self->value = value;
     }
@@ -35,27 +35,27 @@ class pin_state {
  */
 class mock_pin base pin {
     private maker : mock_pin_factory;
-    private number_ : _int64;
+    private number_ : long;
     private function_ : gpio_direction = gpio_direction.input;
     private pull_ : pin_pull = pin_pull.floating;
     private fixed_pull : bool = false;
-    private state_ : decimal = 0;
-    private bounce_ : decimal = 0;
+    private state_ : double = 0;
+    private bounce_ : double = 0;
     private edges_ : gpio_edge = gpio_edge.both;
-    private frequency_ : decimal = 0;
+    private frequency_ : double = 0;
     private pwm_ok : bool = true;
-    private handler : (decimal, decimal)()? = null;
+    private handler : (double, double)()? = null;
     private states_ : list<pin_state> = new list<pin_state>();
-    private last_change : decimal = 0;
+    private last_change : double = 0;
     // the special behaviours
     private connected_to : mock_pin? = null;
-    private charge_time_ : decimal = -1;
+    private charge_time_ : double = -1;
     private charger : job? = null;
     private echo_pin_ : mock_pin? = null;
-    private echo_time_ : decimal = 0.04;
+    private echo_time_ : double = 0.04;
     private echo : job? = null;
 
-    mock_pin(maker: mock_pin_factory, number: _int64, pwm_ok: bool, fixed_up: bool) {
+    mock_pin(maker: mock_pin_factory, number: long, pwm_ok: bool, fixed_up: bool) {
         self->maker = maker;
         number_ = number;
         self->pwm_ok = pwm_ok;
@@ -68,7 +68,7 @@ class mock_pin base pin {
     }
 
     override def name() : string { return "GPIO" + number_; }
-    override def number() : _int64 { return number_; }
+    override def number() : long { return number_; }
     override def function() : gpio_direction { return function_; }
 
     override def set_function(wanted: gpio_direction) {
@@ -82,12 +82,12 @@ class mock_pin base pin {
         }
     }
 
-    override def state() : decimal { return state_; }
+    override def state() : double { return state_; }
 
-    override def set_state(value: decimal) {
+    override def set_state(value: double) {
         if(function_ != gpio_direction.output) { throw new pin_exception("cannot set the state of GPIO" + number_ + ": it is an input"); }
         if(value < 0 || value > 1) { throw new illegal_argument_exception("a pin state is 0 to 1, not " + value); }
-        written : decimal = value;
+        written : double = value;
         if(frequency_ == 0) { if(value != 0) { written = 1; } else { written = 0; } }
         with(connected_to) as other {
             if(written != 0) { other.drive_high(); } else { other.drive_low(); }
@@ -96,9 +96,9 @@ class mock_pin base pin {
         if(echo_pin_ != null && written != 0) { start_echo(); }
     }
 
-    private def change_state(value: decimal) : bool {
+    private def change_state(value: double) : bool {
         if(state_ == value) { return false; }
-        now : decimal = maker.ticks();
+        now : double = maker.ticks();
         state_ = value;
         states_.add(new pin_state(now - last_change, value));
         last_change = now;
@@ -115,9 +115,9 @@ class mock_pin base pin {
         else if(wanted == pin_pull.down) { drive_low(); }
     }
 
-    override def frequency() : decimal { return frequency_; }
+    override def frequency() : double { return frequency_; }
 
-    override def set_frequency(hz: decimal) {
+    override def set_frequency(hz: double) {
         if(hz < 0) { throw new illegal_argument_exception("a PWM frequency is 0 (off) or above, not " + hz); }
         if(hz > 0 && !pwm_ok) { throw new pin_exception("GPIO" + number_ + " does not support PWM (this mock pin was made without it)"); }
         if(hz > 0 && function_ != gpio_direction.output) { throw new pin_exception("cannot start PWM on GPIO" + number_ + ": it is an input"); }
@@ -127,17 +127,17 @@ class mock_pin base pin {
 
     override def supports_pwm() : bool { return pwm_ok; }
 
-    override def bounce() : decimal { return bounce_; }
+    override def bounce() : double { return bounce_; }
 
-    override def set_bounce(seconds: decimal) {
+    override def set_bounce(seconds: double) {
         if(seconds < 0) { throw new illegal_argument_exception("a bounce time is 0 or more seconds, not " + seconds); }
         bounce_ = seconds;
     }
 
     override def edges() : gpio_edge { return edges_; }
     override def set_edges(wanted: gpio_edge) { edges_ = wanted; }
-    override def when_changed() : (decimal, decimal)()? { return handler; }
-    override def set_when_changed(handler: (decimal, decimal)()?) { self->handler = handler; }
+    override def when_changed() : (double, double)()? { return handler; }
+    override def set_when_changed(handler: (double, double)()?) { self->handler = handler; }
 
     private def call_handler() {
         with(handler) as h { h(last_change, state_); }
@@ -159,8 +159,8 @@ class mock_pin base pin {
     def states() : list<pin_state> { return states_; }
 
     /** the states alone, without the times */
-    def values() : list<decimal> {
-        found := new list<decimal>();
+    def values() : list<double> {
+        found := new list<double>();
         foreach(s in states_) { found.add(s.value); }
         return found;
     }
@@ -181,17 +181,17 @@ class mock_pin base pin {
     }
 
     /** an input that goes high `seconds` after it is made an input (an LDR charging a capacitor); 0 goes high at once */
-    def charges_in(seconds: decimal) : self {
+    def charges_in(seconds: double) : self {
         charge_time_ = seconds;
         return self;
     }
 
     /** the charge time of a charging pin, -1 for a plain pin */
-    def charge_time() : decimal { return charge_time_; }
+    def charge_time() : double { return charge_time_; }
 
     private def start_charging() {
         stop_charging();
-        seconds : decimal = charge_time_;
+        seconds : double = charge_time_;
         charger = launch({ ->
             if(seconds > 0) { delay(seconds * 1000); }
             if(function_ == gpio_direction.input) {
@@ -206,14 +206,14 @@ class mock_pin base pin {
     }
 
     /** a trigger output: when it goes high, `echo_pin` goes high a millisecond later and low after `echo_time()` seconds (an HC-SR04) */
-    def triggers(echo_pin: mock_pin, echo_seconds: decimal) : self {
+    def triggers(echo_pin: mock_pin, echo_seconds: double) : self {
         echo_pin_ = echo_pin;
         echo_time_ = echo_seconds;
         return self;
     }
 
     /** change how long the echo lasts */
-    def echo_time(seconds: decimal) : self {
+    def echo_time(seconds: double) : self {
         echo_time_ = seconds;
         return self;
     }
@@ -221,7 +221,7 @@ class mock_pin base pin {
     private def start_echo() {
         with(echo) as running { running.join(); }
         target : mock_pin = echo_pin_!!;
-        length : decimal = echo_time_;
+        length : double = echo_time_;
         echo = launch_on(dispatchers.io(), { ->
             thread.sleep(1);
             target.drive_high();
@@ -254,7 +254,7 @@ class mock_pin base pin {
  * On a Pi GPIO 2 and 3 have fixed pull-up resistors, and the mock knows it (as gpiozero's does).
  */
 class mock_pin_factory : pin_factory {
-    private pins : dictionary<_int64, mock_pin> = new dictionary<_int64, mock_pin>();
+    private pins : dictionary<long, mock_pin> = new dictionary<long, mock_pin>();
     private registry : pin_registry = new pin_registry();
     private board_ : board;
     private pwm : bool = true;
@@ -280,7 +280,7 @@ class mock_pin_factory : pin_factory {
     def with_pwm() : self { pwm = true; return self; }
 
     /** a device answers at `address` on I2C bus `bus` from now on */
-    def i2c_device(bus: _int64, address: _int64) : self {
+    def i2c_device(bus: long, address: long) : self {
         i2c_devices.add("" + bus + ":" + address);
         return self;
     }
@@ -304,7 +304,7 @@ class mock_pin_factory : pin_factory {
     def without_gpio(reason: string) : self { gpio_problem_ = reason; return self; }
 
     /** the mock pin with this number (made when first asked) */
-    def mock(number: _int64) : mock_pin {
+    def mock(number: long) : mock_pin {
         lock(guard) {
             if(pins.contains_key(number)) { return pins[number]; }
             if(!board_.is_on_header(number)) {
@@ -317,38 +317,38 @@ class mock_pin_factory : pin_factory {
         }
     }
 
-    override def pin(number: _int64) : pin { return mock(number); }
+    override def pin(number: long) : pin { return mock(number); }
 
     override def pin_named(name: string) : pin {
-        number : _int64 = board_.gpio_of(name);
+        number : long = board_.gpio_of(name);
         if(number < 0) { throw new illegal_argument_exception("\"" + name + "\" names no pin (GPIO17, 17, BOARD11 and J8:11 do)"); }
         return mock(number);
     }
 
-    override def reserve(number: _int64, owner: string) { registry.reserve(number, owner); }
+    override def reserve(number: long, owner: string) { registry.reserve(number, owner); }
 
-    override def release(number: _int64) {
+    override def release(number: long) {
         registry.release(number);
         lock(guard) {
             if(pins.contains_key(number)) { pins[number].close(); }
         }
     }
 
-    override def holder(number: _int64) : string { return registry.holder(number); }
+    override def holder(number: long) : string { return registry.holder(number); }
 
-    override def ticks() : decimal { return nano_time().value / 1000000000.0; }
+    override def ticks() : double { return nano_time() / 1000000000.0; }
 
     override def board() : board { return board_; }
 
     override def gpio_problem() : string { return gpio_problem_; }
 
-    override def has_i2c_bus(bus: _int64) : bool {
+    override def has_i2c_bus(bus: long) : bool {
         if(bus == 1 && board_.i2c1_enabled) { return true; }
         foreach(entry in i2c_devices) { if(io_strings.starts_with(entry, "" + bus + ":")) { return true; } }
         return false;
     }
 
-    override def i2c_answers(bus: _int64, address: _int64) : bool {
+    override def i2c_answers(bus: long, address: long) : bool {
         return i2c_devices.contains("" + bus + ":" + address);
     }
 

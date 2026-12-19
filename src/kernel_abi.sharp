@@ -4,7 +4,7 @@ mod circuit;
  * The Linux kernel's user space ABI for the devices this package drives, written as numbers: the size and the
  * member offsets of every struct, and every ioctl request number. The kernel freezes these (a program compiled
  * against them keeps working on every later kernel), which is why this package needs no C++ and no headers at
- * build time: a struct is an `_int8[]` of the right size filled at the right offsets, and an ioctl number is a
+ * build time: a struct is an `char[]` of the right size filled at the right offsets, and an ioctl number is a
  * constant.
  *
  * An ioctl number is `_IOC(direction, type, number, size)`: the direction in bits 30-31 (1 = the kernel reads the
@@ -19,314 +19,314 @@ mod circuit;
  */
 class kernel_abi {
     // ---- ioctl numbers: _IOC(direction, type, number, size)
-    static const IOC_WRITE : _int64 = 1;
-    static const IOC_READ : _int64 = 2;
+    static const IOC_WRITE : long = 1;
+    static const IOC_READ : long = 2;
 
     /** the ioctl request number for `direction` (IOC_READ, IOC_WRITE, or both added), the type letter, the command number and the struct's size */
-    static def ioc(direction: _int64, type: _int64, number: _int64, size: _int64) : _int64 {
+    static def ioc(direction: long, type: long, number: long, size: long) : long {
         return (direction << 30) | (size << 16) | (type << 8) | number;
     }
 
     // ---- linux/gpio.h, the character device ABI v2 (type 0xB4)
-    static const GPIO_MAX_NAME_SIZE : _int64 = 32;
-    static const GPIO_V2_LINES_MAX : _int64 = 64;
-    static const GPIO_V2_LINE_NUM_ATTRS_MAX : _int64 = 10;
+    static const GPIO_MAX_NAME_SIZE : long = 32;
+    static const GPIO_V2_LINES_MAX : long = 64;
+    static const GPIO_V2_LINE_NUM_ATTRS_MAX : long = 10;
 
     /** struct gpiochip_info: name[32] at 0, label[32] at 32, lines (u32) at 64 */
-    static const GPIOCHIP_INFO_SIZE : _int64 = 68;
-    static const GPIOCHIP_INFO_LABEL : _int64 = 32;
-    static const GPIOCHIP_INFO_LINES : _int64 = 64;
+    static const GPIOCHIP_INFO_SIZE : long = 68;
+    static const GPIOCHIP_INFO_LABEL : long = 32;
+    static const GPIOCHIP_INFO_LINES : long = 64;
 
     /** struct gpio_v2_line_values: bits (u64) at 0, mask (u64) at 8 */
-    static const GPIO_V2_LINE_VALUES_SIZE : _int64 = 16;
+    static const GPIO_V2_LINE_VALUES_SIZE : long = 16;
 
     /** struct gpio_v2_line_attribute: id (u32) at 0, padding at 4, then the union (u64 flags / u64 values / u32 debounce_period_us) at 8 */
-    static const GPIO_V2_LINE_ATTRIBUTE_SIZE : _int64 = 16;
+    static const GPIO_V2_LINE_ATTRIBUTE_SIZE : long = 16;
     /** struct gpio_v2_line_config_attribute: attr at 0, mask (u64) at 16 */
-    static const GPIO_V2_LINE_CONFIG_ATTRIBUTE_SIZE : _int64 = 24;
+    static const GPIO_V2_LINE_CONFIG_ATTRIBUTE_SIZE : long = 24;
 
     /** struct gpio_v2_line_config: flags (u64) at 0, num_attrs (u32) at 8, padding[5] at 12, attrs[10] at 32 */
-    static const GPIO_V2_LINE_CONFIG_SIZE : _int64 = 272;
-    static const GPIO_V2_LINE_CONFIG_NUM_ATTRS : _int64 = 8;
-    static const GPIO_V2_LINE_CONFIG_ATTRS : _int64 = 32;
+    static const GPIO_V2_LINE_CONFIG_SIZE : long = 272;
+    static const GPIO_V2_LINE_CONFIG_NUM_ATTRS : long = 8;
+    static const GPIO_V2_LINE_CONFIG_ATTRS : long = 32;
 
     /** struct gpio_v2_line_request: offsets[64] (u32) at 0, consumer[32] at 256, config at 288, num_lines (u32) at 560, event_buffer_size at 564, padding[5] at 568, fd (s32) at 588 */
-    static const GPIO_V2_LINE_REQUEST_SIZE : _int64 = 592;
-    static const GPIO_V2_LINE_REQUEST_CONSUMER : _int64 = 256;
-    static const GPIO_V2_LINE_REQUEST_CONFIG : _int64 = 288;
-    static const GPIO_V2_LINE_REQUEST_NUM_LINES : _int64 = 560;
-    static const GPIO_V2_LINE_REQUEST_EVENT_BUFFER_SIZE : _int64 = 564;
-    static const GPIO_V2_LINE_REQUEST_FD : _int64 = 588;
+    static const GPIO_V2_LINE_REQUEST_SIZE : long = 592;
+    static const GPIO_V2_LINE_REQUEST_CONSUMER : long = 256;
+    static const GPIO_V2_LINE_REQUEST_CONFIG : long = 288;
+    static const GPIO_V2_LINE_REQUEST_NUM_LINES : long = 560;
+    static const GPIO_V2_LINE_REQUEST_EVENT_BUFFER_SIZE : long = 564;
+    static const GPIO_V2_LINE_REQUEST_FD : long = 588;
 
     /** struct gpio_v2_line_info: name[32] at 0, consumer[32] at 32, offset (u32) at 64, num_attrs (u32) at 68, flags (u64) at 72, attrs[10] at 80, padding[4] at 240 */
-    static const GPIO_V2_LINE_INFO_SIZE : _int64 = 256;
-    static const GPIO_V2_LINE_INFO_CONSUMER : _int64 = 32;
-    static const GPIO_V2_LINE_INFO_OFFSET : _int64 = 64;
-    static const GPIO_V2_LINE_INFO_NUM_ATTRS : _int64 = 68;
-    static const GPIO_V2_LINE_INFO_FLAGS : _int64 = 72;
-    static const GPIO_V2_LINE_INFO_ATTRS : _int64 = 80;
+    static const GPIO_V2_LINE_INFO_SIZE : long = 256;
+    static const GPIO_V2_LINE_INFO_CONSUMER : long = 32;
+    static const GPIO_V2_LINE_INFO_OFFSET : long = 64;
+    static const GPIO_V2_LINE_INFO_NUM_ATTRS : long = 68;
+    static const GPIO_V2_LINE_INFO_FLAGS : long = 72;
+    static const GPIO_V2_LINE_INFO_ATTRS : long = 80;
 
     /** struct gpio_v2_line_event: timestamp_ns (u64) at 0, id (u32) at 8, offset at 12, seqno at 16, line_seqno at 20, padding[6] at 24 */
-    static const GPIO_V2_LINE_EVENT_SIZE : _int64 = 48;
-    static const GPIO_V2_LINE_EVENT_ID : _int64 = 8;
-    static const GPIO_V2_LINE_EVENT_OFFSET : _int64 = 12;
-    static const GPIO_V2_LINE_EVENT_SEQNO : _int64 = 16;
-    static const GPIO_V2_LINE_EVENT_LINE_SEQNO : _int64 = 20;
+    static const GPIO_V2_LINE_EVENT_SIZE : long = 48;
+    static const GPIO_V2_LINE_EVENT_ID : long = 8;
+    static const GPIO_V2_LINE_EVENT_OFFSET : long = 12;
+    static const GPIO_V2_LINE_EVENT_SEQNO : long = 16;
+    static const GPIO_V2_LINE_EVENT_LINE_SEQNO : long = 20;
 
     // the line flags (enum gpio_v2_line_flag)
-    static const GPIO_V2_LINE_FLAG_USED : _int64 = 1;
-    static const GPIO_V2_LINE_FLAG_ACTIVE_LOW : _int64 = 2;
-    static const GPIO_V2_LINE_FLAG_INPUT : _int64 = 4;
-    static const GPIO_V2_LINE_FLAG_OUTPUT : _int64 = 8;
-    static const GPIO_V2_LINE_FLAG_EDGE_RISING : _int64 = 16;
-    static const GPIO_V2_LINE_FLAG_EDGE_FALLING : _int64 = 32;
-    static const GPIO_V2_LINE_FLAG_OPEN_DRAIN : _int64 = 64;
-    static const GPIO_V2_LINE_FLAG_OPEN_SOURCE : _int64 = 128;
-    static const GPIO_V2_LINE_FLAG_BIAS_PULL_UP : _int64 = 256;
-    static const GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN : _int64 = 512;
-    static const GPIO_V2_LINE_FLAG_BIAS_DISABLED : _int64 = 1024;
-    static const GPIO_V2_LINE_FLAG_EVENT_CLOCK_REALTIME : _int64 = 2048;
-    static const GPIO_V2_LINE_FLAG_EVENT_CLOCK_HTE : _int64 = 4096;
+    static const GPIO_V2_LINE_FLAG_USED : long = 1;
+    static const GPIO_V2_LINE_FLAG_ACTIVE_LOW : long = 2;
+    static const GPIO_V2_LINE_FLAG_INPUT : long = 4;
+    static const GPIO_V2_LINE_FLAG_OUTPUT : long = 8;
+    static const GPIO_V2_LINE_FLAG_EDGE_RISING : long = 16;
+    static const GPIO_V2_LINE_FLAG_EDGE_FALLING : long = 32;
+    static const GPIO_V2_LINE_FLAG_OPEN_DRAIN : long = 64;
+    static const GPIO_V2_LINE_FLAG_OPEN_SOURCE : long = 128;
+    static const GPIO_V2_LINE_FLAG_BIAS_PULL_UP : long = 256;
+    static const GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN : long = 512;
+    static const GPIO_V2_LINE_FLAG_BIAS_DISABLED : long = 1024;
+    static const GPIO_V2_LINE_FLAG_EVENT_CLOCK_REALTIME : long = 2048;
+    static const GPIO_V2_LINE_FLAG_EVENT_CLOCK_HTE : long = 4096;
 
     // the attribute ids (enum gpio_v2_line_attr_id)
-    static const GPIO_V2_LINE_ATTR_ID_FLAGS : _int64 = 1;
-    static const GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES : _int64 = 2;
-    static const GPIO_V2_LINE_ATTR_ID_DEBOUNCE : _int64 = 3;
+    static const GPIO_V2_LINE_ATTR_ID_FLAGS : long = 1;
+    static const GPIO_V2_LINE_ATTR_ID_OUTPUT_VALUES : long = 2;
+    static const GPIO_V2_LINE_ATTR_ID_DEBOUNCE : long = 3;
 
     // the event ids (enum gpio_v2_line_event_id)
-    static const GPIO_V2_LINE_EVENT_RISING_EDGE : _int64 = 1;
-    static const GPIO_V2_LINE_EVENT_FALLING_EDGE : _int64 = 2;
+    static const GPIO_V2_LINE_EVENT_RISING_EDGE : long = 1;
+    static const GPIO_V2_LINE_EVENT_FALLING_EDGE : long = 2;
 
     /** _IOR(0xB4, 0x01, struct gpiochip_info): (2 << 30) | (68 << 16) | (0xB4 << 8) | 1 */
-    static const GPIO_GET_CHIPINFO_IOCTL : _int64 = 2151986177;
+    static const GPIO_GET_CHIPINFO_IOCTL : long = 2151986177;
     /** _IOWR(0xB4, 0x05, struct gpio_v2_line_info): (3 << 30) | (256 << 16) | (0xB4 << 8) | 5 */
-    static const GPIO_V2_GET_LINEINFO_IOCTL : _int64 = 3238048773;
+    static const GPIO_V2_GET_LINEINFO_IOCTL : long = 3238048773;
     /** _IOWR(0xB4, 0x07, struct gpio_v2_line_request): (3 << 30) | (592 << 16) | (0xB4 << 8) | 7 */
-    static const GPIO_V2_GET_LINE_IOCTL : _int64 = 3260068871;
+    static const GPIO_V2_GET_LINE_IOCTL : long = 3260068871;
     /** _IOWR(0xB4, 0x0D, struct gpio_v2_line_config): (3 << 30) | (272 << 16) | (0xB4 << 8) | 13 */
-    static const GPIO_V2_LINE_SET_CONFIG_IOCTL : _int64 = 3239097357;
+    static const GPIO_V2_LINE_SET_CONFIG_IOCTL : long = 3239097357;
     /** _IOWR(0xB4, 0x0E, struct gpio_v2_line_values): (3 << 30) | (16 << 16) | (0xB4 << 8) | 14 */
-    static const GPIO_V2_LINE_GET_VALUES_IOCTL : _int64 = 3222320142;
+    static const GPIO_V2_LINE_GET_VALUES_IOCTL : long = 3222320142;
     /** _IOWR(0xB4, 0x0F, struct gpio_v2_line_values): (3 << 30) | (16 << 16) | (0xB4 << 8) | 15 */
-    static const GPIO_V2_LINE_SET_VALUES_IOCTL : _int64 = 3222320143;
+    static const GPIO_V2_LINE_SET_VALUES_IOCTL : long = 3222320143;
 
     // ---- linux/i2c-dev.h and linux/i2c.h (plain numbers, not _IOC encoded)
-    static const I2C_SLAVE : _int64 = 0x0703;
-    static const I2C_FUNCS : _int64 = 0x0705;
-    static const I2C_RDWR : _int64 = 0x0707;
-    static const I2C_FUNC_I2C : _int64 = 0x00000001;
-    static const I2C_M_RD : _int64 = 0x0001;
-    static const I2C_M_TEN : _int64 = 0x0010;
-    static const I2C_RDWR_IOCTL_MAX_MSGS : _int64 = 42;
+    static const I2C_SLAVE : long = 0x0703;
+    static const I2C_FUNCS : long = 0x0705;
+    static const I2C_RDWR : long = 0x0707;
+    static const I2C_FUNC_I2C : long = 0x00000001;
+    static const I2C_M_RD : long = 0x0001;
+    static const I2C_M_TEN : long = 0x0010;
+    static const I2C_RDWR_IOCTL_MAX_MSGS : long = 42;
 
     /** struct i2c_msg: addr (u16) at 0, flags (u16) at 2, len (u16) at 4, two bytes of padding, buf (a pointer) at 8; 16 bytes with 8-byte pointers, 12 with 4-byte ones */
-    static const I2C_MSG_FLAGS : _int64 = 2;
-    static const I2C_MSG_LEN : _int64 = 4;
-    static const I2C_MSG_BUF : _int64 = 8;
+    static const I2C_MSG_FLAGS : long = 2;
+    static const I2C_MSG_LEN : long = 4;
+    static const I2C_MSG_BUF : long = 8;
     /** sizeof(struct i2c_msg) on this machine */
-    static def i2c_msg_size(pointer_size: _int64) : _int64 { return 8 + pointer_size; }
+    static def i2c_msg_size(pointer_size: long) : long { return 8 + pointer_size; }
     /** struct i2c_rdwr_ioctl_data: msgs (a pointer) at 0, nmsgs (u32) at the pointer size; twice the pointer size in all */
-    static def i2c_rdwr_size(pointer_size: _int64) : _int64 { return 2 * pointer_size; }
+    static def i2c_rdwr_size(pointer_size: long) : long { return 2 * pointer_size; }
 
     // ---- linux/spi/spidev.h (type 0x6B = 'k')
-    static const SPI_CPHA : _int64 = 0x01;
-    static const SPI_CPOL : _int64 = 0x02;
-    static const SPI_CS_HIGH : _int64 = 0x04;
-    static const SPI_LSB_FIRST : _int64 = 0x08;
-    static const SPI_3WIRE : _int64 = 0x10;
-    static const SPI_LOOP : _int64 = 0x20;
-    static const SPI_NO_CS : _int64 = 0x40;
-    static const SPI_READY : _int64 = 0x80;
+    static const SPI_CPHA : long = 0x01;
+    static const SPI_CPOL : long = 0x02;
+    static const SPI_CS_HIGH : long = 0x04;
+    static const SPI_LSB_FIRST : long = 0x08;
+    static const SPI_3WIRE : long = 0x10;
+    static const SPI_LOOP : long = 0x20;
+    static const SPI_NO_CS : long = 0x40;
+    static const SPI_READY : long = 0x80;
 
     /** struct spi_ioc_transfer (32 bytes, the same on 32 and 64 bit): tx_buf (u64) at 0, rx_buf (u64) at 8, len (u32) at 16, speed_hz (u32) at 20, delay_usecs (u16) at 24, bits_per_word (u8) at 26, cs_change (u8) at 27, tx_nbits at 28, rx_nbits at 29, word_delay_usecs at 30, pad at 31 */
-    static const SPI_IOC_TRANSFER_SIZE : _int64 = 32;
-    static const SPI_IOC_TRANSFER_RX_BUF : _int64 = 8;
-    static const SPI_IOC_TRANSFER_LEN : _int64 = 16;
-    static const SPI_IOC_TRANSFER_SPEED_HZ : _int64 = 20;
-    static const SPI_IOC_TRANSFER_DELAY_USECS : _int64 = 24;
-    static const SPI_IOC_TRANSFER_BITS_PER_WORD : _int64 = 26;
-    static const SPI_IOC_TRANSFER_CS_CHANGE : _int64 = 27;
-    static const SPI_IOC_TRANSFER_WORD_DELAY_USECS : _int64 = 30;
+    static const SPI_IOC_TRANSFER_SIZE : long = 32;
+    static const SPI_IOC_TRANSFER_RX_BUF : long = 8;
+    static const SPI_IOC_TRANSFER_LEN : long = 16;
+    static const SPI_IOC_TRANSFER_SPEED_HZ : long = 20;
+    static const SPI_IOC_TRANSFER_DELAY_USECS : long = 24;
+    static const SPI_IOC_TRANSFER_BITS_PER_WORD : long = 26;
+    static const SPI_IOC_TRANSFER_CS_CHANGE : long = 27;
+    static const SPI_IOC_TRANSFER_WORD_DELAY_USECS : long = 30;
 
     /** SPI_IOC_MESSAGE(n) = _IOW('k', 0, char[n * 32]): (1 << 30) | (n * 32 << 16) | (0x6B << 8) */
-    static def spi_ioc_message(count: _int64) : _int64 {
+    static def spi_ioc_message(count: long) : long {
         return ioc(IOC_WRITE, 0x6B, 0, count * SPI_IOC_TRANSFER_SIZE);
     }
     /** _IOR('k', 1, u8) */
-    static const SPI_IOC_RD_MODE : _int64 = 2147576577;
+    static const SPI_IOC_RD_MODE : long = 2147576577;
     /** _IOW('k', 1, u8) */
-    static const SPI_IOC_WR_MODE : _int64 = 1073834753;
+    static const SPI_IOC_WR_MODE : long = 1073834753;
     /** _IOR('k', 3, u8) */
-    static const SPI_IOC_RD_BITS_PER_WORD : _int64 = 2147576579;
+    static const SPI_IOC_RD_BITS_PER_WORD : long = 2147576579;
     /** _IOW('k', 3, u8) */
-    static const SPI_IOC_WR_BITS_PER_WORD : _int64 = 1073834755;
+    static const SPI_IOC_WR_BITS_PER_WORD : long = 1073834755;
     /** _IOR('k', 4, u32) */
-    static const SPI_IOC_RD_MAX_SPEED_HZ : _int64 = 2147773188;
+    static const SPI_IOC_RD_MAX_SPEED_HZ : long = 2147773188;
     /** _IOW('k', 4, u32) */
-    static const SPI_IOC_WR_MAX_SPEED_HZ : _int64 = 1074031364;
+    static const SPI_IOC_WR_MAX_SPEED_HZ : long = 1074031364;
     /** _IOR('k', 5, u32) */
-    static const SPI_IOC_RD_MODE32 : _int64 = 2147773189;
+    static const SPI_IOC_RD_MODE32 : long = 2147773189;
     /** _IOW('k', 5, u32) */
-    static const SPI_IOC_WR_MODE32 : _int64 = 1074031365;
+    static const SPI_IOC_WR_MODE32 : long = 1074031365;
 
     // ---- termios (asm-generic/termbits.h through glibc; Linux on x86, ARM and ARM64 share these)
     /** struct termios (glibc): c_iflag (u32) at 0, c_oflag at 4, c_cflag at 8, c_lflag at 12, c_line (u8) at 16, c_cc[32] at 17, c_ispeed (u32) at 52, c_ospeed at 56; 60 bytes */
-    static const TERMIOS_SIZE : _int64 = 60;
-    static const TERMIOS_IFLAG : _int64 = 0;
-    static const TERMIOS_OFLAG : _int64 = 4;
-    static const TERMIOS_CFLAG : _int64 = 8;
-    static const TERMIOS_LFLAG : _int64 = 12;
-    static const TERMIOS_CC : _int64 = 17;
-    static const TERMIOS_ISPEED : _int64 = 52;
-    static const TERMIOS_OSPEED : _int64 = 56;
-    static const NCCS : _int64 = 32;
-    static const VTIME : _int64 = 5;
-    static const VMIN : _int64 = 6;
-    static const TCSANOW : _int64 = 0;
-    static const TCIFLUSH : _int64 = 0;
-    static const TCIOFLUSH : _int64 = 2;
-    static const IGNBRK : _int64 = 1;
-    static const INPCK : _int64 = 16;
-    static const ISTRIP : _int64 = 32;
-    static const IXON : _int64 = 1024;
-    static const IXANY : _int64 = 2048;
-    static const IXOFF : _int64 = 4096;
-    static const CSIZE : _int64 = 48;
-    static const CS5 : _int64 = 0;
-    static const CS6 : _int64 = 16;
-    static const CS7 : _int64 = 32;
-    static const CS8 : _int64 = 48;
-    static const CSTOPB : _int64 = 64;
-    static const CREAD : _int64 = 128;
-    static const PARENB : _int64 = 256;
-    static const PARODD : _int64 = 512;
-    static const CLOCAL : _int64 = 2048;
-    static const CRTSCTS : _int64 = 2147483648;
-    static const CBAUD : _int64 = 4111;
+    static const TERMIOS_SIZE : long = 60;
+    static const TERMIOS_IFLAG : long = 0;
+    static const TERMIOS_OFLAG : long = 4;
+    static const TERMIOS_CFLAG : long = 8;
+    static const TERMIOS_LFLAG : long = 12;
+    static const TERMIOS_CC : long = 17;
+    static const TERMIOS_ISPEED : long = 52;
+    static const TERMIOS_OSPEED : long = 56;
+    static const NCCS : long = 32;
+    static const VTIME : long = 5;
+    static const VMIN : long = 6;
+    static const TCSANOW : long = 0;
+    static const TCIFLUSH : long = 0;
+    static const TCIOFLUSH : long = 2;
+    static const IGNBRK : long = 1;
+    static const INPCK : long = 16;
+    static const ISTRIP : long = 32;
+    static const IXON : long = 1024;
+    static const IXANY : long = 2048;
+    static const IXOFF : long = 4096;
+    static const CSIZE : long = 48;
+    static const CS5 : long = 0;
+    static const CS6 : long = 16;
+    static const CS7 : long = 32;
+    static const CS8 : long = 48;
+    static const CSTOPB : long = 64;
+    static const CREAD : long = 128;
+    static const PARENB : long = 256;
+    static const PARODD : long = 512;
+    static const CLOCAL : long = 2048;
+    static const CRTSCTS : long = 2147483648;
+    static const CBAUD : long = 4111;
     /** TIOCINQ (FIONREAD): bytes waiting to be read */
-    static const TIOCINQ : _int64 = 21531;
+    static const TIOCINQ : long = 21531;
     /** TIOCOUTQ: bytes not yet sent */
-    static const TIOCOUTQ : _int64 = 21521;
+    static const TIOCOUTQ : long = 21521;
 
     /** the baud rates termios knows and their B-constants, in two arrays of the same order */
-    static const BAUD_RATES : _int64[] = new _int64[] { 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600,
+    static const BAUD_RATES : long[] = new long[] { 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600,
         19200, 38400, 57600, 115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000,
         2500000, 3000000, 3500000, 4000000 };
-    static const BAUD_CODES : _int64[] = new _int64[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+    static const BAUD_CODES : long[] = new long[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
         14, 15, 4097, 4098, 4099, 4100, 4101, 4102, 4103, 4104, 4105, 4106, 4107,
         4108, 4109, 4110, 4111 };
 
     /** the B-constant of a baud rate, or -1 when termios has none for it */
-    static def baud_code(rate: _int64) : _int64 {
-        for(i : _int64 = 0; i < sizeof(BAUD_RATES); i++) {
+    static def baud_code(rate: long) : long {
+        for(i : long = 0; i < sizeof(BAUD_RATES); i++) {
             if(BAUD_RATES[i] == rate) { return BAUD_CODES[i]; }
         }
         return -1;
     }
 
     /** the baud rate of a B-constant, or -1 */
-    static def baud_rate(code: _int64) : _int64 {
-        for(i : _int64 = 0; i < sizeof(BAUD_CODES); i++) {
+    static def baud_rate(code: long) : long {
+        for(i : long = 0; i < sizeof(BAUD_CODES); i++) {
             if(BAUD_CODES[i] == code) { return BAUD_RATES[i]; }
         }
         return -1;
     }
 
     // ---- fcntl.h, poll.h, errno.h
-    static const O_RDONLY : _int64 = 0;
-    static const O_WRONLY : _int64 = 1;
-    static const O_RDWR : _int64 = 2;
-    static const O_NOCTTY : _int64 = 256;
-    static const O_NONBLOCK : _int64 = 2048;
-    static const O_CLOEXEC : _int64 = 524288;
-    static const POLLIN : _int64 = 1;
-    static const POLLPRI : _int64 = 2;
+    static const O_RDONLY : long = 0;
+    static const O_WRONLY : long = 1;
+    static const O_RDWR : long = 2;
+    static const O_NOCTTY : long = 256;
+    static const O_NONBLOCK : long = 2048;
+    static const O_CLOEXEC : long = 524288;
+    static const POLLIN : long = 1;
+    static const POLLPRI : long = 2;
     /** struct pollfd: fd (s32) at 0, events (s16) at 4, revents (s16) at 6 */
-    static const POLLFD_SIZE : _int64 = 8;
-    static const ENOENT : _int64 = 2;
-    static const EINTR : _int64 = 4;
-    static const ENXIO : _int64 = 6;
-    static const EAGAIN : _int64 = 11;
-    static const EACCES : _int64 = 13;
-    static const EBUSY : _int64 = 16;
-    static const EINVAL : _int64 = 22;
-    static const ETIMEDOUT : _int64 = 110;
-    static const EREMOTEIO : _int64 = 121;
+    static const POLLFD_SIZE : long = 8;
+    static const ENOENT : long = 2;
+    static const EINTR : long = 4;
+    static const ENXIO : long = 6;
+    static const EAGAIN : long = 11;
+    static const EACCES : long = 13;
+    static const EBUSY : long = 16;
+    static const EINVAL : long = 22;
+    static const ETIMEDOUT : long = 110;
+    static const EREMOTEIO : long = 121;
 
     // ---- reading and writing members: little-endian numbers in a byte array
 
     /** write a 16-bit number at `at` */
-    static def put_u16(into: _int8[], at: _int64, value: _int64) {
-        into[at] = (value & 0xFF) as _int8;
-        into[at + 1] = ((value >> 8) & 0xFF) as _int8;
+    static def put_u16(into: char[], at: long, value: long) {
+        into[at] = (value & 0xFF) as char;
+        into[at + 1] = ((value >> 8) & 0xFF) as char;
     }
 
     /** write a 32-bit number at `at` */
-    static def put_u32(into: _int8[], at: _int64, value: _int64) {
-        into[at] = (value & 0xFF) as _int8;
-        into[at + 1] = ((value >> 8) & 0xFF) as _int8;
-        into[at + 2] = ((value >> 16) & 0xFF) as _int8;
-        into[at + 3] = ((value >> 24) & 0xFF) as _int8;
+    static def put_u32(into: char[], at: long, value: long) {
+        into[at] = (value & 0xFF) as char;
+        into[at + 1] = ((value >> 8) & 0xFF) as char;
+        into[at + 2] = ((value >> 16) & 0xFF) as char;
+        into[at + 3] = ((value >> 24) & 0xFF) as char;
     }
 
     /** write a 64-bit number at `at` */
-    static def put_u64(into: _int8[], at: _int64, value: _int64) {
-        for(i : _int64 = 0; i < 8; i++) {
-            into[at + i] = ((value >> (8 * i)) & 0xFF) as _int8;
+    static def put_u64(into: char[], at: long, value: long) {
+        for(i : long = 0; i < 8; i++) {
+            into[at + i] = ((value >> (8 * i)) & 0xFF) as char;
         }
     }
 
     /** an address, as wide as the machine's pointers, at `at` */
-    static def put_pointer(into: _int8[], at: _int64, address: _int64, pointer_size: _int64) {
+    static def put_pointer(into: char[], at: long, address: long, pointer_size: long) {
         if(pointer_size == 8) { put_u64(into, at, address); } else { put_u32(into, at, address); }
     }
 
     /** the 16-bit number at `at` (unsigned) */
-    static def u16_at(from: _int8[], at: _int64) : _int64 {
+    static def u16_at(from: char[], at: long) : long {
         return (from[at] & 0xFF) | ((from[at + 1] & 0xFF) << 8);
     }
 
     /** the 32-bit number at `at` (unsigned) */
-    static def u32_at(from: _int8[], at: _int64) : _int64 {
+    static def u32_at(from: char[], at: long) : long {
         return (from[at] & 0xFF) | ((from[at + 1] & 0xFF) << 8) | ((from[at + 2] & 0xFF) << 16) | ((from[at + 3] & 0xFF) << 24);
     }
 
     /** the 32-bit number at `at` as a signed number */
-    static def s32_at(from: _int8[], at: _int64) : _int64 {
-        value : _int64 = u32_at(from, at);
+    static def s32_at(from: char[], at: long) : long {
+        value : long = u32_at(from, at);
         if(value >= 2147483648) { return value - 4294967296; }
         return value;
     }
 
     /** the 64-bit number at `at` */
-    static def u64_at(from: _int8[], at: _int64) : _int64 {
-        value : _int64 = 0;
-        for(i : _int64 = 7; i >= 0; i--) {
+    static def u64_at(from: char[], at: long) : long {
+        value : long = 0;
+        for(i : long = 7; i >= 0; i--) {
             value = (value << 8) | (from[at + i] & 0xFF);
         }
         return value;
     }
 
     /** `text` as a C string in a fixed `room`-byte member: cut to room - 1 characters, 0 after it */
-    static def put_text(into: _int8[], at: _int64, text: string, room: _int64) {
-        count : _int64 = sizeof(text.data);
+    static def put_text(into: char[], at: long, text: string, room: long) {
+        count : long = sizeof(text.data);
         if(count > room - 1) { count = room - 1; }
-        for(i : _int64 = 0; i < count; i++) { into[at + i] = text.data[i]; }
-        for(i : _int64 = count; i < room; i++) { into[at + i] = 0; }
+        for(i : long = 0; i < count; i++) { into[at + i] = text.data[i]; }
+        for(i : long = count; i < room; i++) { into[at + i] = 0; }
     }
 
     /** the C string in a fixed `room`-byte member: the characters up to the first 0 */
-    static def text_at(from: _int8[], at: _int64, room: _int64) : string {
-        length : _int64 = 0;
+    static def text_at(from: char[], at: long, room: long) : string {
+        length : long = 0;
         while(length < room && from[at + length] != 0) { length++; }
         if(length == 0) { return ""; }
-        copy := new _int8[length];
-        for(i : _int64 = 0; i < length; i++) { copy[i] = from[at + i]; }
+        copy := new char[length];
+        for(i : long = 0; i < length; i++) { copy[i] = from[at + i]; }
         return new string(copy, 0, length);
     }
 
     /** every byte 0 */
-    static def clear(bytes: _int8[]) {
-        for(i : _int64 = 0; i < sizeof(bytes); i++) { bytes[i] = 0; }
+    static def clear(bytes: char[]) {
+        for(i : long = 0; i < sizeof(bytes); i++) { bytes[i] = 0; }
     }
 }

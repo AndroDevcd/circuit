@@ -19,39 +19,39 @@ import ( std.io, std.io.coroutines, std.sync, std.system, std.time, std.math )
  */
 class output_device base gpio_device {
     protected active_high_ : bool = true;
-    protected initial_ : decimal = 0;
+    protected initial_ : double = 0;
     protected blink_job : job? = null;
     /** the collection that blinks this device, if one does */
     controller : blink_controller? = null;
 
     /** writes a value to the pin: digital or PWM, set by the class below before ready() */
-    protected writer : (decimal)()? = null;
+    protected writer : (double)()? = null;
 
-    protected output_device(number: _int64, use: string) -> base(number, use) {
+    protected output_device(number: long, use: string) -> base(number, use) {
     }
 
     /** write `value` to the pin without touching a running blink (the blink itself writes this way) */
-    def write(value: decimal) {
+    def write(value: double) {
         must_be_open();
         with(writer) as w { w(value); }
     }
 
-    protected def value_to_state(value: decimal) : decimal {
+    protected def value_to_state(value: double) : double {
         if(active_high_) { return value; }
         return 1 - value;
     }
 
-    protected def state_to_value(state: decimal) : decimal {
+    protected def state_to_value(state: double) : double {
         if(active_high_) { return state; }
         return 1 - state;
     }
 
-    override def value() : decimal {
+    override def value() : double {
         must_be_open();
         return state_to_value(pin_!!.state());
     }
 
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         stop_blink();
         write(value);
     }
@@ -76,30 +76,30 @@ class output_device base gpio_device {
 
     /** the device is on when the pin is low (a relay board, a common-anode LED); the current value is kept */
     def active_low() : self {
-        if(is_open()) { current : decimal = value(); active_high_ = false; write(current); } else { active_high_ = false; }
+        if(is_open()) { current : double = value(); active_high_ = false; write(current); } else { active_high_ = false; }
         return self;
     }
 
     /** the device is on when the pin is high (the default) */
     def active_high() : self {
-        if(is_open()) { current : decimal = value(); active_high_ = true; write(current); } else { active_high_ = true; }
+        if(is_open()) { current : double = value(); active_high_ = true; write(current); } else { active_high_ = true; }
         return self;
     }
 
     /** blink forever: `on_time` seconds on, `off_time` off; returns at once (the job runs on a fiber) */
-    def blink(on_time: decimal, off_time: decimal) : job { return blink(on_time, off_time, 0); }
+    def blink(on_time: double, off_time: double) : job { return blink(on_time, off_time, 0); }
 
     /** blink `times` times (0: forever); join() the job to wait for the end */
-    def blink(on_time: decimal, off_time: decimal, times: _int64) : job { return run_sequence(on_time, off_time, 0, 0, times); }
+    def blink(on_time: double, off_time: double, times: long) : job { return run_sequence(on_time, off_time, 0, 0, times); }
 
     /** blink with std.time durations */
     def blink(on_time: duration, off_time: duration) : job { return blink(on_time.to_millis() / 1000.0, off_time.to_millis() / 1000.0, 0); }
 
     /** blink `times` times with std.time durations */
-    def blink(on_time: duration, off_time: duration, times: _int64) : job { return blink(on_time.to_millis() / 1000.0, off_time.to_millis() / 1000.0, times); }
+    def blink(on_time: duration, off_time: duration, times: long) : job { return blink(on_time.to_millis() / 1000.0, off_time.to_millis() / 1000.0, times); }
 
     /** the loop behind blink() and pulse(): the values of fade_sequence written in turn, `times` rounds (0: forever) */
-    protected def run_sequence(on_time: decimal, off_time: decimal, fade_in: decimal, fade_out: decimal, times: _int64) : job {
+    protected def run_sequence(on_time: double, off_time: double, fade_in: double, fade_out: double, times: long) : job {
         must_be_open();
         check_time("on_time", on_time);
         check_time("off_time", off_time);
@@ -109,9 +109,9 @@ class output_device base gpio_device {
         stop_blink();
         steps := fade_sequence(on_time, off_time, fade_in, fade_out);
         started := launch({ ->
-            count : _int64 = 0;
+            count : long = 0;
             while(times == 0 || count < times) {
-                for(i : _int64 = 0; i < steps.size(); i++) {
+                for(i : long = 0; i < steps.size(); i++) {
                     step := steps.at(i);
                     write(step.value);
                     delay(step.time * 1000);
@@ -124,17 +124,17 @@ class output_device base gpio_device {
     }
 
     /** the values and their times for one blink, 25 steps a second in a fade (gpiozero's sequence) */
-    static def fade_sequence(on_time: decimal, off_time: decimal, fade_in: decimal, fade_out: decimal) : list<pin_state> {
-        fps : decimal = 25;
+    static def fade_sequence(on_time: double, off_time: double, fade_in: double, fade_out: double) : list<pin_state> {
+        fps : double = 25;
         steps := new list<pin_state>();
         if(fade_in > 0) {
-            count : _int64 = (fps * fade_in) as _int64;
-            for(i : _int64 = 0; i < count; i++) { steps.add(new pin_state(1 / fps, i * (1 / fps) / fade_in)); }
+            count : long = (fps * fade_in) as long;
+            for(i : long = 0; i < count; i++) { steps.add(new pin_state(1 / fps, i * (1 / fps) / fade_in)); }
         }
         steps.add(new pin_state(on_time, 1));
         if(fade_out > 0) {
-            count : _int64 = (fps * fade_out) as _int64;
-            for(i : _int64 = 0; i < count; i++) { steps.add(new pin_state(1 / fps, 1 - i * (1 / fps) / fade_out)); }
+            count : long = (fps * fade_out) as long;
+            for(i : long = 0; i < count; i++) { steps.add(new pin_state(1 / fps, 1 - i * (1 / fps) / fade_out)); }
         }
         steps.add(new pin_state(off_time, 0));
         return steps;
@@ -153,7 +153,7 @@ class output_device base gpio_device {
         blink_job = null;
     }
 
-    protected def check_time(what: string, seconds: decimal) {
+    protected def check_time(what: string, seconds: double) {
         if(seconds < 0) { throw new illegal_argument_exception(what + " is 0 or more seconds, not " + seconds); }
     }
 }
@@ -166,14 +166,14 @@ class output_device base gpio_device {
  */
 class digital_output_device base output_device {
     /** an output on GPIO `number`, off */
-    digital_output_device(number: _int64) -> base(number, "output") {
+    digital_output_device(number: long) -> base(number, "output") {
         kind_ = "output";
         wire();
         ready();
     }
 
     /** for led, buzzer and relay: `kind` names the device */
-    protected digital_output_device(number: _int64, kind: string) -> base(number, "output") {
+    protected digital_output_device(number: long, kind: string) -> base(number, "output") {
         kind_ = kind;
         wire();
         ready();
@@ -181,7 +181,7 @@ class digital_output_device base output_device {
 
     private def wire() {
         configure_ = { -> pin_!!.output_with_state(value_to_state(initial_)); };
-        writer = { v: decimal -> if(v != 0) { pin_!!.set_state(value_to_state(1)); } else { pin_!!.set_state(value_to_state(0)); } };
+        writer = { v: double -> if(v != 0) { pin_!!.set_state(value_to_state(1)); } else { pin_!!.set_state(value_to_state(0)); } };
         before_close_ = { -> stop_blink(); };
     }
 }
@@ -198,7 +198,7 @@ class digital_output_device base output_device {
  */
 class led base digital_output_device {
     /** an LED on GPIO `number`, off */
-    led(number: _int64) -> base(number, "led") {
+    led(number: long) -> base(number, "led") {
     }
 
     /** is it on? */
@@ -208,20 +208,20 @@ class led base digital_output_device {
 /** a buzzer on a GPIO pin: on(), off(), and beep() */
 class buzzer base digital_output_device {
     /** a buzzer on GPIO `number`, quiet */
-    buzzer(number: _int64) -> base(number, "buzzer") {
+    buzzer(number: long) -> base(number, "buzzer") {
     }
 
     /** beep forever: `on_time` seconds on, `off_time` quiet */
-    def beep(on_time: decimal, off_time: decimal) : job { return blink(on_time, off_time, 0); }
+    def beep(on_time: double, off_time: double) : job { return blink(on_time, off_time, 0); }
 
     /** beep `times` times */
-    def beep(on_time: decimal, off_time: decimal, times: _int64) : job { return blink(on_time, off_time, times); }
+    def beep(on_time: double, off_time: double, times: long) : job { return blink(on_time, off_time, times); }
 }
 
 /** a relay on a GPIO pin (most relay boards switch on when the pin is low: `new relay(17).active_low()`) */
 class relay base digital_output_device {
     /** a relay on GPIO `number`, open */
-    relay(number: _int64) -> base(number, "relay") {
+    relay(number: long) -> base(number, "relay") {
     }
 
     /** is the relay switched on? */
@@ -239,17 +239,17 @@ class relay base digital_output_device {
  *      lamp.frequency(200);                       // Hz; 100 by default
  */
 class pwm_output_device base output_device {
-    protected frequency_ : decimal = 100;
+    protected frequency_ : double = 100;
 
     /** a PWM output on GPIO `number` at 100 Hz, off */
-    pwm_output_device(number: _int64) -> base(number, "pwm") {
+    pwm_output_device(number: long) -> base(number, "pwm") {
         kind_ = "pwm output";
         wire();
         ready();
     }
 
     /** for pwm_led: `kind` names the device */
-    protected pwm_output_device(number: _int64, kind: string) -> base(number, "pwm") {
+    protected pwm_output_device(number: long, kind: string) -> base(number, "pwm") {
         kind_ = kind;
         wire();
         ready();
@@ -262,7 +262,7 @@ class pwm_output_device base output_device {
             p.set_frequency(frequency_);
             write(initial_);
         };
-        writer = { v: decimal ->
+        writer = { v: double ->
             if(v < 0 || v > 1) { throw new illegal_argument_exception("a PWM value is 0 to 1, not " + v); }
             pin_!!.set_state(value_to_state(v));
         };
@@ -273,13 +273,13 @@ class pwm_output_device base output_device {
     }
 
     /** the PWM frequency in Hz (0 while PWM is off) */
-    def frequency() : decimal {
+    def frequency() : double {
         must_be_open();
         return pin_!!.frequency();
     }
 
     /** set the PWM frequency in Hz; 0 switches PWM off (the pin goes low, the value reads 0) */
-    def frequency(hz: decimal) : self {
+    def frequency(hz: double) : self {
         if(hz < 0) { throw new illegal_argument_exception("a frequency is 0 or above, not " + hz); }
         frequency_ = hz;
         if(is_open()) { pin_!!.set_frequency(hz); }
@@ -287,21 +287,21 @@ class pwm_output_device base output_device {
     }
 
     /** blink with fades: `fade_in` seconds up to on, `on_time` on, `fade_out` down, `off_time` off; `times` 0 is forever */
-    def blink(on_time: decimal, off_time: decimal, fade_in: decimal, fade_out: decimal, times: _int64) : job {
+    def blink(on_time: double, off_time: double, fade_in: double, fade_out: double, times: long) : job {
         return run_sequence(on_time, off_time, fade_in, fade_out, times);
     }
 
     /** fade in over `fade_in` seconds and out over `fade_out`, forever */
-    def pulse(fade_in: decimal, fade_out: decimal) : job { return run_sequence(0, 0, fade_in, fade_out, 0); }
+    def pulse(fade_in: double, fade_out: double) : job { return run_sequence(0, 0, fade_in, fade_out, 0); }
 
     /** fade in and out `times` times */
-    def pulse(fade_in: decimal, fade_out: decimal, times: _int64) : job { return run_sequence(0, 0, fade_in, fade_out, times); }
+    def pulse(fade_in: double, fade_out: double, times: long) : job { return run_sequence(0, 0, fade_in, fade_out, times); }
 }
 
 /** an LED whose brightness is set with PWM: `new pwm_led(18).set_value(0.5)`, `pulse()` */
 class pwm_led base pwm_output_device {
     /** a dimmable LED on GPIO `number`, off */
-    pwm_led(number: _int64) -> base(number, "pwm led") {
+    pwm_led(number: long) -> base(number, "pwm led") {
     }
 
     /** is it on at all? */
@@ -316,20 +316,20 @@ class pwm_led base pwm_output_device {
  *      tone.of_frequency(220).note()    // "A3"
  */
 class tone {
-    private hz : decimal;
+    private hz : double;
 
-    private tone(hz: decimal) {
+    private tone(hz: double) {
         self->hz = hz;
     }
 
     /** a tone of `hz` Hz (above 0, at most 20000) */
-    static def of_frequency(hz: decimal) : tone {
+    static def of_frequency(hz: double) : tone {
         if(hz <= 0 || hz > 20000) { throw new illegal_argument_exception("a tone is above 0 Hz and at most 20000 Hz, not " + hz); }
         return new tone(hz);
     }
 
     /** the MIDI note `number`, 0 to 127 */
-    static def of_midi(number: _int64) : tone {
+    static def of_midi(number: long) : tone {
         if(number < 0 || number > 127) { throw new illegal_argument_exception("a MIDI note is 0 to 127, not " + number); }
         return new tone(440 * exp2((number - 69) / 12.0));
     }
@@ -339,28 +339,28 @@ class tone {
         text := io_strings.trim(name);
         if(text.size() < 2 || text.size() > 3) { throw new illegal_argument_exception("\"" + name + "\" is not a note (A4, C#5, Bb3 are)"); }
         letters := "C.D.EF.G.A.B";
-        letter : _int64 = text.data[0];
-        semitone : _int64 = -1;
-        for(i : _int64 = 0; i < letters.size(); i++) { if(letters.data[i] == letter) { semitone = i; } }
+        letter : long = text.data[0];
+        semitone : long = -1;
+        for(i : long = 0; i < letters.size(); i++) { if(letters.data[i] == letter) { semitone = i; } }
         if(semitone < 0) { throw new illegal_argument_exception("\"" + name + "\" is not a note: it starts with no letter A to G"); }
-        at : _int64 = 1;
+        at : long = 1;
         if(text.data[1] == '#') { semitone++; at++; }
         else if(text.data[1] == 'b') { semitone--; at++; }
         if(at != text.size() - 1 || text.data[at] < '0' || text.data[at] > '9') { throw new illegal_argument_exception("\"" + name + "\" is not a note: it ends with no octave 0 to 9"); }
-        octave : _int64 = text.data[at] - '0';
+        octave : long = text.data[at] - '0';
         return of_midi(semitone + (octave + 1) * 12);
     }
 
     /** the frequency in Hz */
-    def frequency() : decimal { return hz; }
+    def frequency() : double { return hz; }
 
     /** the nearest MIDI number */
-    def midi() : _int64 { return round(69 + 12 * log2(hz / 440)) as _int64; }
+    def midi() : long { return round(69 + 12 * log2(hz / 440)) as long; }
 
     /** the name of the nearest note, sharps written with "#" */
     def note() : string {
         names := new string[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        m : _int64 = midi();
+        m : long = midi();
         return names[m - (m / 12) * 12] + ((m / 12) - 1);
     }
 
@@ -384,11 +384,11 @@ class tone {
 class tonal_buzzer base device {
     private part : pwm_output_device;
     private mid_ : tone = tone.of("A4");
-    private octaves_ : _int64 = 1;
-    private playing : decimal = 0;          // the frequency, 0 when silent
+    private octaves_ : long = 1;
+    private playing : double = 0;          // the frequency, 0 when silent
 
     /** a buzzer on GPIO `number`, silent */
-    tonal_buzzer(number: _int64) {
+    tonal_buzzer(number: long) {
         part = new pwm_output_device(number);
         ready();
     }
@@ -405,14 +405,14 @@ class tonal_buzzer base device {
     def mid_tone() : tone { return mid_; }
 
     /** how many octaves each way from the middle, 1 to 9 */
-    def octaves(count: _int64) : self {
+    def octaves(count: long) : self {
         if(count < 1 || count > 9) { throw new illegal_argument_exception("octaves are 1 to 9, not " + count); }
         octaves_ = count;
         return self;
     }
 
     /** the octaves each way */
-    def octaves() : _int64 { return octaves_; }
+    def octaves() : long { return octaves_; }
 
     /** the lowest tone (value -1) */
     def min_tone() : tone { return tone.of_frequency(mid_.frequency() / exp2(octaves_)); }
@@ -423,7 +423,7 @@ class tonal_buzzer base device {
     /** play `note` (within the range, else illegal_argument_exception) */
     def play(note: tone) : self {
         part.must_be_open();
-        hz : decimal = note.frequency();
+        hz : double = note.frequency();
         if(hz < min_tone().frequency() - 0.001 || hz > max_tone().frequency() + 0.001) { throw new illegal_argument_exception("" + note + " is outside this buzzer's range " + min_tone() + " to " + max_tone()); }
         part.frequency(hz);
         part.set_value(0.5);
@@ -435,7 +435,7 @@ class tonal_buzzer base device {
     def play(name: string) : self { return play(tone.of(name)); }
 
     /** play a frequency in Hz */
-    def play(hz: decimal) : self { return play(tone.of_frequency(hz)); }
+    def play(hz: double) : self { return play(tone.of_frequency(hz)); }
 
     /** silence */
     def stop() : self {
@@ -452,13 +452,13 @@ class tonal_buzzer base device {
     }
 
     /** -1 (the lowest tone) to 1 (the highest); 0 when silent */
-    override def value() : decimal {
+    override def value() : double {
         if(playing == 0) { return 0; }
         return log2(playing / mid_.frequency()) / octaves_;
     }
 
     /** play the tone at `value` -1 to 1 */
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         if(value < -1 || value > 1) { throw new illegal_argument_exception("a tonal buzzer's value is -1 to 1, not " + value); }
         play(tone.of_frequency(mid_.frequency() * exp2(octaves_ * value)));
     }
@@ -482,18 +482,18 @@ class rgb_led base device : blink_controller {
     private leds_ : list<output_device> = new list<output_device>();
     private pwm_ : bool = true;
     private blink_job : job? = null;
-    private on_color_ : decimal[] = new decimal[] { 1, 1, 1 };
-    private off_color_ : decimal[] = new decimal[] { 0, 0, 0 };
+    private on_color_ : double[] = new double[] { 1, 1, 1 };
+    private off_color_ : double[] = new double[] { 0, 0, 0 };
 
     /** an RGB LED with PWM on each of the three pins, off */
-    rgb_led(red: _int64, green: _int64, blue: _int64) {
+    rgb_led(red: long, green: long, blue: long) {
         leds_.add(new pwm_led(red));
         leds_.add(new pwm_led(green));
         leds_.add(new pwm_led(blue));
         ready();
     }
 
-    private rgb_led(red: _int64, green: _int64, blue: _int64, plain: bool) {
+    private rgb_led(red: long, green: long, blue: long, plain: bool) {
         pwm_ = false;
         leds_.add(new led(red));
         leds_.add(new led(green));
@@ -502,7 +502,7 @@ class rgb_led base device : blink_controller {
     }
 
     /** an RGB LED without PWM: each colour is 0 or 1, eight colours in all */
-    static def digital(red: _int64, green: _int64, blue: _int64) : rgb_led {
+    static def digital(red: long, green: long, blue: long) : rgb_led {
         return new rgb_led(red, green, blue, true);
     }
 
@@ -524,18 +524,18 @@ class rgb_led base device : blink_controller {
     /** the three LEDs: red, green, blue */
     def leds() : list<output_device> { return leds_; }
 
-    private def check_component(value: decimal) {
+    private def check_component(value: double) {
         if(value < 0 || value > 1) { throw new illegal_argument_exception("each colour component is 0 to 1, not " + value); }
         if(!pwm_ && value != 0 && value != 1) { throw new illegal_argument_exception("each colour component is 0 or 1 on an RGB LED without PWM, not " + value); }
     }
 
     /** the colour as three numbers 0 to 1: red, green, blue */
-    def color() : decimal[] {
-        return new decimal[] { leds_.at(0).value(), leds_.at(1).value(), leds_.at(2).value() };
+    def color() : double[] {
+        return new double[] { leds_.at(0).value(), leds_.at(1).value(), leds_.at(2).value() };
     }
 
     /** set the colour (stops a blink) */
-    def color(red: decimal, green: decimal, blue: decimal) : self {
+    def color(red: double, green: double, blue: double) : self {
         check_component(red); check_component(green); check_component(blue);
         stop_blink();
         leds_.at(0).set_value(red);
@@ -545,29 +545,29 @@ class rgb_led base device : blink_controller {
     }
 
     /** set the colour from an array of three */
-    def color(rgb: decimal[]) : self {
+    def color(rgb: double[]) : self {
         if(sizeof(rgb) != 3) { throw new illegal_argument_exception("a colour is three numbers, not " + sizeof(rgb)); }
         return color(rgb[0], rgb[1], rgb[2]);
     }
 
     /** the red component */
-    def red() : decimal { return leds_.at(0).value(); }
+    def red() : double { return leds_.at(0).value(); }
     /** the green component */
-    def green() : decimal { return leds_.at(1).value(); }
+    def green() : double { return leds_.at(1).value(); }
     /** the blue component */
-    def blue() : decimal { return leds_.at(2).value(); }
+    def blue() : double { return leds_.at(2).value(); }
     /** set the red component */
-    def red(value: decimal) : self { return color(value, green(), blue()); }
+    def red(value: double) : self { return color(value, green(), blue()); }
     /** set the green component */
-    def green(value: decimal) : self { return color(red(), value, blue()); }
+    def green(value: double) : self { return color(red(), value, blue()); }
     /** set the blue component */
-    def blue(value: decimal) : self { return color(red(), green(), value); }
+    def blue(value: double) : self { return color(red(), green(), value); }
 
     /** the brightest component (0 when off) */
-    override def value() : decimal { return max(red(), green(), blue()); }
+    override def value() : double { return max(red(), green(), blue()); }
 
     /** every component to `value` */
-    override def set_value(value: decimal) { color(value, value, value); }
+    override def set_value(value: double) { color(value, value, value); }
 
     /** is any colour on? */
     override def is_active() : bool { return red() != 0 || green() != 0 || blue() != 0; }
@@ -585,27 +585,27 @@ class rgb_led base device : blink_controller {
     def toggle() : self { return color(1 - red(), 1 - green(), 1 - blue()); }
 
     /** the colour blink() and pulse() go to (white by default) */
-    def on_color(red: decimal, green: decimal, blue: decimal) : self {
+    def on_color(red: double, green: double, blue: double) : self {
         check_component(red); check_component(green); check_component(blue);
-        on_color_ = new decimal[] { red, green, blue };
+        on_color_ = new double[] { red, green, blue };
         return self;
     }
 
     /** the colour blink() and pulse() come back to (black by default) */
-    def off_color(red: decimal, green: decimal, blue: decimal) : self {
+    def off_color(red: double, green: double, blue: double) : self {
         check_component(red); check_component(green); check_component(blue);
-        off_color_ = new decimal[] { red, green, blue };
+        off_color_ = new double[] { red, green, blue };
         return self;
     }
 
     /** blink between on_color and off_color forever */
-    def blink(on_time: decimal, off_time: decimal) : job { return blink(on_time, off_time, 0, 0, 0); }
+    def blink(on_time: double, off_time: double) : job { return blink(on_time, off_time, 0, 0, 0); }
 
     /** blink `times` times (0: forever) */
-    def blink(on_time: decimal, off_time: decimal, times: _int64) : job { return blink(on_time, off_time, 0, 0, times); }
+    def blink(on_time: double, off_time: double, times: long) : job { return blink(on_time, off_time, 0, 0, times); }
 
     /** blink with fades (PWM only) */
-    def blink(on_time: decimal, off_time: decimal, fade_in: decimal, fade_out: decimal, times: _int64) : job {
+    def blink(on_time: double, off_time: double, fade_in: double, fade_out: double, times: long) : job {
         must_be_open();
         if(!pwm_ && (fade_in != 0 || fade_out != 0)) { throw new illegal_argument_exception("fade_in and fade_out must be 0 on an RGB LED without PWM"); }
         if(on_time < 0 || off_time < 0 || fade_in < 0 || fade_out < 0) { throw new illegal_argument_exception("blink times are 0 or more seconds"); }
@@ -614,12 +614,12 @@ class rgb_led base device : blink_controller {
         on_c := on_color_;
         off_c := off_color_;
         started := launch({ ->
-            count : _int64 = 0;
+            count : long = 0;
             while(times == 0 || count < times) {
-                for(i : _int64 = 0; i < steps.size(); i++) {
+                for(i : long = 0; i < steps.size(); i++) {
                     step := steps.at(i);
-                    t : decimal = step.value;
-                    for(c : _int64 = 0; c < 3; c++) { leds_.at(c).write((1 - t) * off_c[c] + t * on_c[c]); }
+                    t : double = step.value;
+                    for(c : long = 0; c < 3; c++) { leds_.at(c).write((1 - t) * off_c[c] + t * on_c[c]); }
                     delay(step.time * 1000);
                 }
                 count++;
@@ -630,10 +630,10 @@ class rgb_led base device : blink_controller {
     }
 
     /** fade between off_color and on_color forever */
-    def pulse(fade_in: decimal, fade_out: decimal) : job { return blink(0, 0, fade_in, fade_out, 0); }
+    def pulse(fade_in: double, fade_out: double) : job { return blink(0, 0, fade_in, fade_out, 0); }
 
     /** fade `times` times */
-    def pulse(fade_in: decimal, fade_out: decimal, times: _int64) : job { return blink(0, 0, fade_in, fade_out, times); }
+    def pulse(fade_in: double, fade_out: double, times: long) : job { return blink(0, 0, fade_in, fade_out, times); }
 
     /** is a blink or pulse running? */
     def is_blinking() : bool {
@@ -664,21 +664,21 @@ class motor base device {
     private pwm_ : bool = true;
 
     /** a PWM motor on `forward` and `backward` */
-    motor(forward: _int64, backward: _int64) {
+    motor(forward: long, backward: long) {
         forward_ = new pwm_output_device(forward);
         backward_ = new pwm_output_device(backward);
         ready();
     }
 
     /** a PWM motor with an enable pin, switched on when the motor opens */
-    motor(forward: _int64, backward: _int64, enable: _int64) {
+    motor(forward: long, backward: long, enable: long) {
         forward_ = new pwm_output_device(forward);
         backward_ = new pwm_output_device(backward);
         enable_ = new digital_output_device(enable);
         ready();
     }
 
-    private motor(forward: _int64, backward: _int64, plain: bool, unused: bool) {
+    private motor(forward: long, backward: long, plain: bool, unused: bool) {
         pwm_ = false;
         forward_ = new digital_output_device(forward);
         backward_ = new digital_output_device(backward);
@@ -686,7 +686,7 @@ class motor base device {
     }
 
     /** a motor without PWM: it runs at full speed or stands */
-    static def digital(forward: _int64, backward: _int64) : motor {
+    static def digital(forward: long, backward: long) : motor {
         return new motor(forward, backward, true, true);
     }
 
@@ -714,13 +714,13 @@ class motor base device {
     /** does the motor have speeds between 0 and 1? */
     def is_pwm() : bool { return pwm_; }
 
-    private def check_speed(speed: decimal) {
+    private def check_speed(speed: double) {
         if(speed < 0 || speed > 1) { throw new illegal_argument_exception("a speed is 0 to 1, not " + speed); }
         if(!pwm_ && speed != 0 && speed != 1) { throw new illegal_argument_exception("a speed is 0 or 1 on a motor without PWM, not " + speed); }
     }
 
     /** forward at `speed` 0 to 1 */
-    def forward(speed: decimal) : self {
+    def forward(speed: double) : self {
         check_speed(speed);
         backward_.off();
         forward_.set_value(speed);
@@ -731,7 +731,7 @@ class motor base device {
     def forward() : self { return forward(1); }
 
     /** backward at `speed` 0 to 1 */
-    def backward(speed: decimal) : self {
+    def backward(speed: double) : self {
         check_speed(speed);
         forward_.off();
         backward_.set_value(speed);
@@ -752,9 +752,9 @@ class motor base device {
     }
 
     /** -1 (full speed backward) to 1 (full speed forward), 0 stopped */
-    override def value() : decimal { return forward_.value() - backward_.value(); }
+    override def value() : double { return forward_.value() - backward_.value(); }
 
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         if(value < -1 || value > 1) { throw new illegal_argument_exception("a motor's value is -1 to 1, not " + value); }
         if(value > 0) { forward(value); } else if(value < 0) { backward(0 - value); } else { stop(); }
     }
@@ -776,13 +776,13 @@ class phase_enable_motor base device {
     private pwm_ : bool = true;
 
     /** a motor with PWM on `enable` */
-    phase_enable_motor(phase: _int64, enable: _int64) {
+    phase_enable_motor(phase: long, enable: long) {
         phase_ = new digital_output_device(phase);
         enable_ = new pwm_output_device(enable);
         ready();
     }
 
-    private phase_enable_motor(phase: _int64, enable: _int64, plain: bool, unused: bool) {
+    private phase_enable_motor(phase: long, enable: long, plain: bool, unused: bool) {
         pwm_ = false;
         phase_ = new digital_output_device(phase);
         enable_ = new digital_output_device(enable);
@@ -790,7 +790,7 @@ class phase_enable_motor base device {
     }
 
     /** a motor without PWM */
-    static def digital(phase: _int64, enable: _int64) : phase_enable_motor {
+    static def digital(phase: long, enable: long) : phase_enable_motor {
         return new phase_enable_motor(phase, enable, true, true);
     }
 
@@ -806,13 +806,13 @@ class phase_enable_motor base device {
     /** does the motor have speeds between 0 and 1? */
     def is_pwm() : bool { return pwm_; }
 
-    private def check_speed(speed: decimal) {
+    private def check_speed(speed: double) {
         if(speed < 0 || speed > 1) { throw new illegal_argument_exception("a speed is 0 to 1, not " + speed); }
         if(!pwm_ && speed != 0 && speed != 1) { throw new illegal_argument_exception("a speed is 0 or 1 on a motor without PWM, not " + speed); }
     }
 
     /** forward at `speed` */
-    def forward(speed: decimal) : self {
+    def forward(speed: double) : self {
         check_speed(speed);
         enable_.off();
         phase_.off();
@@ -824,7 +824,7 @@ class phase_enable_motor base device {
     def forward() : self { return forward(1); }
 
     /** backward at `speed` */
-    def backward(speed: decimal) : self {
+    def backward(speed: double) : self {
         check_speed(speed);
         enable_.off();
         phase_.on();
@@ -841,12 +841,12 @@ class phase_enable_motor base device {
     /** stop */
     def stop() : self { enable_.off(); return self; }
 
-    override def value() : decimal {
+    override def value() : double {
         if(phase_.is_active()) { return 0 - enable_.value(); }
         return enable_.value();
     }
 
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         if(value < -1 || value > 1) { throw new illegal_argument_exception("a motor's value is -1 to 1, not " + value); }
         if(value > 0) { forward(value); } else if(value < 0) { backward(0 - value); } else { stop(); }
     }
@@ -868,22 +868,22 @@ class phase_enable_motor base device {
  */
 class servo base device {
     protected part : pwm_output_device;
-    protected frame_ : decimal = 0.02;
-    protected min_pulse : decimal = 0.001;
-    protected max_pulse : decimal = 0.002;
-    protected initial_ : decimal = 0;
+    protected frame_ : double = 0.02;
+    protected min_pulse : double = 0.001;
+    protected max_pulse : double = 0.002;
+    protected initial_ : double = 0;
     protected detached_ : bool = false;
     protected start_detached : bool = false;
 
     /** a servo on GPIO `number`, at its middle */
-    servo(number: _int64) {
+    servo(number: long) {
         kind_ = "servo";
         part = new pwm_output_device(number);
         ready();
     }
 
     /** a servo on GPIO `number` at `initial_value` -1 to 1 */
-    servo(number: _int64, initial_value: decimal) {
+    servo(number: long, initial_value: double) {
         if(initial_value < -1 || initial_value > 1) { throw new illegal_argument_exception("a servo's value is -1 to 1, not " + initial_value); }
         kind_ = "servo";
         initial_ = initial_value;
@@ -892,7 +892,7 @@ class servo base device {
     }
 
     /** for angular_servo: an initial value, or detached */
-    protected servo(number: _int64, initial_value: decimal, detached: bool, kind: string) {
+    protected servo(number: long, initial_value: double, detached: bool, kind: string) {
         kind_ = kind;
         initial_ = initial_value;
         start_detached = detached;
@@ -912,10 +912,10 @@ class servo base device {
     override def close_pins() { part.close(); }
 
     /** the pulse widths for the minimum and maximum positions, in seconds (0.001 and 0.002 by default) */
-    def pulse_widths(minimum: decimal, maximum: decimal) : self {
+    def pulse_widths(minimum: double, maximum: double) : self {
         if(minimum >= maximum) { throw new illegal_argument_exception("the minimum pulse width must be below the maximum"); }
         if(maximum >= frame_) { throw new illegal_argument_exception("the maximum pulse width must be below the frame width (" + frame_ + " s)"); }
-        current : decimal = 0;
+        current : double = 0;
         if(is_open() && !detached_) { current = value(); }
         min_pulse = minimum;
         max_pulse = maximum;
@@ -924,9 +924,9 @@ class servo base device {
     }
 
     /** the time between pulses, in seconds (0.02 by default) */
-    def frame_width(seconds: decimal) : self {
+    def frame_width(seconds: double) : self {
         if(seconds <= max_pulse) { throw new illegal_argument_exception("the frame width must be above the maximum pulse width"); }
-        current : decimal = 0;
+        current : double = 0;
         if(is_open() && !detached_) { current = value(); }
         frame_ = seconds;
         if(is_open()) { part.frequency(1 / frame_); if(!detached_) { set_value(current); } }
@@ -934,20 +934,20 @@ class servo base device {
     }
 
     /** the frame width in seconds */
-    def frame_width() : decimal { return frame_; }
+    def frame_width() : double { return frame_; }
     /** the pulse width of the minimum position in seconds */
-    def min_pulse_width() : decimal { return min_pulse; }
+    def min_pulse_width() : double { return min_pulse; }
     /** the pulse width of the maximum position in seconds */
-    def max_pulse_width() : decimal { return max_pulse; }
+    def max_pulse_width() : double { return max_pulse; }
 
     /** the pulse width now, in seconds; null when detached */
-    def pulse_width() : decimal? {
+    def pulse_width() : double? {
         if(detached_) { return null; }
         return part.pin().state() * frame_;
     }
 
     /** set the pulse width in seconds */
-    def pulse_width(seconds: decimal) : self {
+    def pulse_width(seconds: double) : self {
         part.must_be_open();
         detached_ = false;
         part.frequency(1 / frame_);
@@ -955,17 +955,17 @@ class servo base device {
         return self;
     }
 
-    private def min_duty() : decimal { return min_pulse / frame_; }
-    private def duty_range() : decimal { return (max_pulse - min_pulse) / frame_; }
+    private def min_duty() : double { return min_pulse / frame_; }
+    private def duty_range() : double { return (max_pulse - min_pulse) / frame_; }
 
     /** the position -1 to 1, 0 when detached (is_active() tells the two apart) */
-    override def value() : decimal {
+    override def value() : double {
         if(detached_) { return 0; }
-        raw : decimal = (part.pin().state() - min_duty()) / duty_range() * 2 - 1;
+        raw : double = (part.pin().state() - min_duty()) / duty_range() * 2 - 1;
         return round_to(raw, 12);
     }
 
-    override def set_value(value: decimal) {
+    override def set_value(value: double) {
         if(value < -1 || value > 1) { throw new illegal_argument_exception("a servo's value is -1 to 1, not " + value); }
         part.must_be_open();
         detached_ = false;
@@ -1004,27 +1004,27 @@ class servo base device {
  *      arm.angle()                               // the angle now, null when detached
  */
 class angular_servo base servo {
-    private min_angle_ : decimal = -90;
-    private max_angle_ : decimal = 90;
+    private min_angle_ : double = -90;
+    private max_angle_ : double = 90;
 
     /** a servo from -90 to 90 degrees, at 0 */
-    angular_servo(number: _int64) -> base(number, 0, false, "angular servo") {
+    angular_servo(number: long) -> base(number, 0, false, "angular servo") {
     }
 
     /** a servo from `min_angle` to `max_angle` degrees, at the angle 0 (which must be in the range) */
-    angular_servo(number: _int64, min_angle: decimal, max_angle: decimal) -> base(number, angular_servo.value_of(0, min_angle, max_angle), false, "angular servo") {
+    angular_servo(number: long, min_angle: double, max_angle: double) -> base(number, angular_servo.value_of(0, min_angle, max_angle), false, "angular servo") {
         min_angle_ = min_angle;
         max_angle_ = max_angle;
     }
 
     /** a servo from `min_angle` to `max_angle`, starting at `initial_angle` */
-    angular_servo(number: _int64, min_angle: decimal, max_angle: decimal, initial_angle: decimal) -> base(number, angular_servo.value_of(initial_angle, min_angle, max_angle), false, "angular servo") {
+    angular_servo(number: long, min_angle: double, max_angle: double, initial_angle: double) -> base(number, angular_servo.value_of(initial_angle, min_angle, max_angle), false, "angular servo") {
         min_angle_ = min_angle;
         max_angle_ = max_angle;
     }
 
     /** the value -1 to 1 for `angle` in the range; throws when the range is empty or the angle outside it */
-    static def value_of(angle: decimal, min_angle: decimal, max_angle: decimal) : decimal {
+    static def value_of(angle: double, min_angle: double, max_angle: double) : double {
         if(min_angle == max_angle) { throw new illegal_argument_exception("a servo's angles must differ"); }
         if(!((min_angle <= angle && angle <= max_angle) || (max_angle <= angle && angle <= min_angle))) {
             throw new illegal_argument_exception("the angle " + angle + " is outside " + min_angle + " to " + max_angle);
@@ -1033,18 +1033,18 @@ class angular_servo base servo {
     }
 
     /** the angle min() goes to */
-    def min_angle() : decimal { return min_angle_; }
+    def min_angle() : double { return min_angle_; }
     /** the angle max() goes to */
-    def max_angle() : decimal { return max_angle_; }
+    def max_angle() : double { return max_angle_; }
 
     /** the angle now in degrees; null when detached */
-    def angle() : decimal? {
+    def angle() : double? {
         if(detached_) { return null; }
         return round_to((max_angle_ - min_angle_) * ((value() + 1) / 2) + min_angle_, 10);
     }
 
     /** turn to `degrees` (within the range, else illegal_argument_exception) */
-    def angle(degrees: decimal) : self {
+    def angle(degrees: double) : self {
         set_value(value_of(degrees, min_angle_, max_angle_));
         return self;
     }

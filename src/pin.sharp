@@ -14,7 +14,7 @@ enum pin_pull { floating, up, down }
  *      p := circuit.pins().pin(17);                  // the pin from the factory in use (kernel, or a test's mock)
  *      p.output_with_state(1);
  *      p.set_function(input); p.set_pull(up); p.set_edges(both);
- *      p.when_changed({ ticks: decimal, state: decimal -> ... });
+ *      p.when_changed({ ticks: double, state: double -> ... });
  *
  * Times are seconds, from the factory's ticks(). A pin is asked from a pin_factory and closed through it.
  */
@@ -22,42 +22,42 @@ class pin {
     /** the pin's name as the board writes it ("GPIO17") */
     def name() : string;
     /** the GPIO number */
-    def number() : _int64;
+    def number() : long;
     /** input or output */
     def function() : gpio_direction;
     /** make the pin an input or an output */
     def set_function(wanted: gpio_direction);
     /** the state: 0 or 1 for a digital pin, the duty cycle 0 to 1 while PWM runs */
-    def state() : decimal;
+    def state() : double;
     /** set the state of an output (0 or 1; a duty cycle 0 to 1 when PWM runs); throws pin_exception on an input */
-    def set_state(value: decimal);
+    def set_state(value: double);
     /** the pull resistor */
     def pull() : pin_pull;
     /** set the pull resistor of an input; throws pin_exception on an output or a pin whose pull is fixed */
     def set_pull(wanted: pin_pull);
     /** the PWM frequency in Hz, 0 when the pin is plain digital */
-    def frequency() : decimal;
+    def frequency() : double;
     /** start PWM at `hz` on an output (the state becomes its duty cycle), or stop it with 0; throws pin_exception when the pin cannot */
-    def set_frequency(hz: decimal);
+    def set_frequency(hz: double);
     /** can this pin do PWM at all (hardware or software)? */
     def supports_pwm() : bool;
     /** the bounce time in seconds, 0 for none */
-    def bounce() : decimal;
+    def bounce() : double;
     /** ignore changes that follow another within `seconds` (0: none) */
-    def set_bounce(seconds: decimal);
+    def set_bounce(seconds: double);
     /** the edges that call the handler */
     def edges() : gpio_edge;
     /** which edges call the handler */
     def set_edges(wanted: gpio_edge);
     /** the handler called on a change, or null */
-    def when_changed() : (decimal, decimal)()?;
+    def when_changed() : (double, double)()?;
     /** call `handler`(ticks, state) on every change of the watched edges; null to stop */
-    def set_when_changed(handler: (decimal, decimal)()?);
+    def set_when_changed(handler: (double, double)()?);
     /** release the pin: an input, no handler, PWM off */
     def close();
 
     /** an output with this state, in one step */
-    def output_with_state(value: decimal) {
+    def output_with_state(value: double) {
         set_function(output);
         set_state(value);
     }
@@ -82,25 +82,25 @@ class pin {
  */
 interface pin_factory {
     /** the pin with this GPIO number (the same object while it is open) */
-    def pin(number: _int64) : pin;
+    def pin(number: long) : pin;
     /** the pin with this name ("GPIO17", "BOARD11") */
     def pin_named(name: string) : pin;
     /** mark `number` as held by `owner`; throws pin_in_use_exception when another device holds it */
-    def reserve(number: _int64, owner: string);
+    def reserve(number: long, owner: string);
     /** forget that `number` is held, and close its pin */
-    def release(number: _int64);
+    def release(number: long);
     /** who holds `number`, "" when nobody */
-    def holder(number: _int64) : string;
+    def holder(number: long) : string;
     /** seconds from an arbitrary start: the clock the devices time events with */
-    def ticks() : decimal;
+    def ticks() : double;
     /** the board the pins belong to */
     def board() : board;
     /** can GPIO be used at all? "" when yes, else the reason (not Linux, no chip) */
     def gpio_problem() : string;
     /** is there an I2C bus with this number? */
-    def has_i2c_bus(bus: _int64) : bool;
+    def has_i2c_bus(bus: long) : bool;
     /** does a device answer at `address` on I2C bus `bus`? */
-    def i2c_answers(bus: _int64, address: _int64) : bool;
+    def i2c_answers(bus: long, address: long) : bool;
     /** is there a serial port at `path`? */
     def has_serial(path: string) : bool;
     /** "kernel" or "mock" */
@@ -112,13 +112,13 @@ interface pin_factory {
 /** what a device needs of a pin, for circuit.check(): the GPIO number and how it will be used */
 class pin_need {
     /** the GPIO number */
-    number : _int64;
+    number : long;
     /** "output", "input" or "pwm" */
     use : string;
     /** the device that needs it, for the message */
     owner : string;
 
-    pin_need(number: _int64, use: string, owner: string) {
+    pin_need(number: long, use: string, owner: string) {
         self->number = number;
         self->use = use;
         self->owner = owner;
@@ -132,11 +132,11 @@ component circuit_pins {
 
 /** the pins a device may hold and who holds them: the bookkeeping both factories share */
 class pin_registry {
-    private holders : dictionary<_int64, string> = new dictionary<_int64, string>();
+    private holders : dictionary<long, string> = new dictionary<long, string>();
     private guard : string = "pins";
 
     /** mark `number` as held by `owner`; throws pin_in_use_exception when somebody else holds it */
-    def reserve(number: _int64, owner: string) {
+    def reserve(number: long, owner: string) {
         lock(guard) {
             if(holders.contains_key(number)) {
                 throw new pin_in_use_exception("GPIO" + number + " is already in use by " + holders[number] + " (asked for by " + owner + ")");
@@ -146,14 +146,14 @@ class pin_registry {
     }
 
     /** forget `number` */
-    def release(number: _int64) {
+    def release(number: long) {
         lock(guard) {
             if(holders.contains_key(number)) { holders.remove(number); }
         }
     }
 
     /** who holds `number`, "" when nobody */
-    def holder(number: _int64) : string {
+    def holder(number: long) : string {
         lock(guard) {
             if(holders.contains_key(number)) { return holders[number]; }
         }

@@ -36,11 +36,11 @@ class problem {
     /** what is wrong, in one sentence */
     text : string;
     /** the pin it is about, or -1 */
-    pin : _int64 = -1;
+    pin : long = -1;
     /** true: the circuit cannot run; false: it runs, but the user should know (software PWM, say) */
     fatal : bool = true;
 
-    problem(text: string, pin: _int64, fatal: bool) {
+    problem(text: string, pin: long, fatal: bool) {
         self->text = text;
         self->pin = pin;
         self->fatal = fatal;
@@ -63,7 +63,7 @@ class circuit_exception base exception {
     /** the problems as text, one per line, the fatal ones first */
     static def describe(problems: list<problem>) : string {
         words := new string_builder();
-        count : _int64 = 0;
+        count : long = 0;
         foreach(p in problems) { if(p.fatal) { count++; } }
         if(count == 1) { words.append("the circuit has 1 problem"); }
         else { words.append("the circuit has " + count + " problems"); }

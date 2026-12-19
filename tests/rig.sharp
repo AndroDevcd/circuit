@@ -16,8 +16,8 @@ def fatal_texts(problems: list<problem>) : string {
 }
 
 /** how many problems are fatal */
-def fatal_count(problems: list<problem>) : _int64 {
-    count : _int64 = 0;
+def fatal_count(problems: list<problem>) : long {
+    count : long = 0;
     foreach(p in problems) { if(p.fatal) { count++; } }
     return count;
 }

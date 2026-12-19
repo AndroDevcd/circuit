@@ -11,8 +11,8 @@ import ( std.testing, std.io, std.c, circuit )
 
 /** one ioctl number to check: its name, the number the package writes, and the _IOC parts it is made of */
 class ioctl_row {
-    name : string; written : _int64; direction : _int64; type : _int64; number : _int64; size : _int64;
-    ioctl_row(name: string, written: _int64, direction: _int64, type: _int64, number: _int64, size: _int64) {
+    name : string; written : long; direction : long; type : long; number : long; size : long;
+    ioctl_row(name: string, written: long, direction: long, type: long, number: long, size: long) {
         self->name = name; self->written = written; self->direction = direction; self->type = type; self->number = number; self->size = size;
     }
 }
@@ -42,7 +42,7 @@ tests "circuit.abi" {
     test "every ioctl number is the _IOC formula of its parts" {
         wrong := new list<string>();
         foreach(row in ioctl_rows()) {
-            computed : _int64 = kernel_abi.ioc(row.direction, row.type, row.number, row.size);
+            computed : long = kernel_abi.ioc(row.direction, row.type, row.number, row.size);
             if(computed != row.written) { wrong.add(row.name + ": written " + row.written + ", formula " + computed); }
         }
         expect(io_strings.join(wrong, "; ")).should_be("");
@@ -77,7 +77,7 @@ tests "circuit.abi" {
         expect(kernel_abi.POLLFD_SIZE).should_be(8);
     }
     test "members are written little-endian and read back" {
-        bytes := new _int8[32];
+        bytes := new char[32];
         kernel_abi.put_u16(bytes, 0, 0xBEEF);
         kernel_abi.put_u32(bytes, 2, 0x12345678);
         kernel_abi.put_u64(bytes, 8, 1099511627776 + 5);
@@ -95,7 +95,7 @@ tests "circuit.abi" {
         expect(kernel_abi.s32_at(bytes, 24)).should_be(-1);
     }
     test "a fixed text member is cut and ended with 0" {
-        bytes := new _int8[40];
+        bytes := new char[40];
         kernel_abi.put_text(bytes, 4, "pinctrl-rp1", 32);
         expect(kernel_abi.text_at(bytes, 4, 32)).should_be("pinctrl-rp1");
         expect(bytes[4 + 11]).should_be(0);
