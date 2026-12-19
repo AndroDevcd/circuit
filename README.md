@@ -22,7 +22,7 @@ hone add github.com/androdevcd/circuit
 import ( circuit )
 ```
 
-Needs Sharp 0.8.0 or newer. On the Pi, install Sharp first (the `linux-arm64` build for a 64-bit Pi OS).
+Needs Sharp 0.8.1 or newer. On the Pi, install Sharp first (the `linux-arm64` build for a 64-bit Pi OS).
 
 ## Use
 

@@ -598,7 +598,7 @@ def sleep(seconds: double) {
 
 /** sleep for a std.time duration */
 def sleep(time: duration) {
-    thread.sleep(time.to_millis());
+    thread.sleep(time.to_mills());
 }
 
 /** keep the program alive for its events (gpiozero's pause()); Ctrl+C ends it */

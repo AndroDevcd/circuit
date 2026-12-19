@@ -146,7 +146,7 @@ class digital_input_device base input_device {
     }
 
     /** bounce time with a std.time duration */
-    def bounce_time(time: duration) : self { return bounce_time(time.to_millis() / 1000.0); }
+    def bounce_time(time: duration) : self { return bounce_time(time.to_mills() / 1000.0); }
 
     /** the bounce time in seconds */
     def bounce_time() : double { return bounce_; }
@@ -233,7 +233,7 @@ class button base digital_input_device {
     }
 
     /** hold time with a std.time duration */
-    def hold_time(time: duration) : self { return hold_time(time.to_millis() / 1000.0); }
+    def hold_time(time: duration) : self { return hold_time(time.to_mills() / 1000.0); }
 
     /** the hold time in seconds */
     def hold_time() : double { return hold_time_; }
@@ -600,7 +600,7 @@ class distance_sensor base smoothed_input_device {
         echo_fall = null;
         lock(echo_guard) {
             trigger_pin!!.set_state(1);
-            thread.sleep_micros(10);
+            thread.sleep(0.01);                             // 10 microseconds
             trigger_pin!!.set_state(0);
             if(!gate.wait_for(100)) { return -1; }           // no echo at all
         }

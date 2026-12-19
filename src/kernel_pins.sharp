@@ -241,11 +241,11 @@ class software_pwm {
             off_us : long = (period_us as long) - on_us;
             if(on_us > 0) {
                 line.write(true);
-                thread.sleep_micros(on_us);
+                thread.sleep(on_us / 1000.0);
             }
             if(off_us > 0) {
                 line.write(false);
-                thread.sleep_micros(off_us);
+                thread.sleep(off_us / 1000.0);
             }
         }
         line.write(false);

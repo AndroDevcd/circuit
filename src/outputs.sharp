@@ -93,10 +93,10 @@ class output_device base gpio_device {
     def blink(on_time: double, off_time: double, times: long) : job { return run_sequence(on_time, off_time, 0, 0, times); }
 
     /** blink with std.time durations */
-    def blink(on_time: duration, off_time: duration) : job { return blink(on_time.to_millis() / 1000.0, off_time.to_millis() / 1000.0, 0); }
+    def blink(on_time: duration, off_time: duration) : job { return blink(on_time.to_mills() / 1000.0, off_time.to_mills() / 1000.0, 0); }
 
     /** blink `times` times with std.time durations */
-    def blink(on_time: duration, off_time: duration, times: long) : job { return blink(on_time.to_millis() / 1000.0, off_time.to_millis() / 1000.0, times); }
+    def blink(on_time: duration, off_time: duration, times: long) : job { return blink(on_time.to_mills() / 1000.0, off_time.to_mills() / 1000.0, times); }
 
     /** the loop behind blink() and pulse(): the values of fade_sequence written in turn, `times` rounds (0: forever) */
     protected def run_sequence(on_time: double, off_time: double, fade_in: double, fade_out: double, times: long) : job {
