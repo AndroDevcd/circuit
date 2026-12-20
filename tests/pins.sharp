@@ -267,6 +267,24 @@ tests "circuit.pins" {
             expect(b.gpio_of("17")).should_be(17);
             expect(b.gpio_of("BOARD9")).should_be(-1);
         }
+        test "Pi 2, 3 and Zero 2 are 40-pin boards, though 'Rev 1.1' contains 'Model B Rev 1'" {
+            // the model text of a Pi 2/3/Zero 2 contains the substring "Model B Rev 1" of the first 26-pin board;
+            // each must still be read as a 40-pin J8 board (GPIO 16, 20, 26 on the header, GPIO0 at pin 27 not 3)
+            models := new list<string>();
+            models.add("Raspberry Pi 2 Model B Rev 1.1");
+            models.add("Raspberry Pi 3 Model B Plus Rev 1.3");
+            models.add("Raspberry Pi Zero 2 W Rev 1.0");
+            wrong := new list<string>();
+            foreach(model in models) {
+                b := board.named(model);
+                if(b.header_pin(0) != 27) { wrong.add(model + ": GPIO0 at " + b.header_pin(0) + " (26-pin map)"); }
+                if(b.header_pin(27) != 13) { wrong.add(model + ": GPIO27 at " + b.header_pin(27)); }
+                if(!b.is_on_header(16)) { wrong.add(model + ": GPIO16 off header"); }
+                if(!b.is_on_header(20)) { wrong.add(model + ": GPIO20 off header"); }
+                if(!b.is_on_header(26)) { wrong.add(model + ": GPIO26 off header"); }
+            }
+            expect(io_strings.join(wrong, "; ")).should_be("");
+        }
         test "the 26-pin header of the first boards: revision 1 has GPIO 0, 1, 21; revision 2 has 2, 3, 27 and the P5 header" {
             one := board.named("Raspberry Pi Model B Rev 1");
             expect(one.header_pin(0)).should_be(3);

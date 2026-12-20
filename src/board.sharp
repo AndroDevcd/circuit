@@ -120,6 +120,9 @@ class board {
         if(!io_strings.contains(text, "Raspberry Pi")) { return generic(model, 64); }
         if(io_strings.contains(text, "Pi 5") || io_strings.contains(text, "Pi 500") || io_strings.contains(text, "Compute Module 5")) { return pi_40(model, "rp1"); }
         if(io_strings.contains(text, "Pi 4") || io_strings.contains(text, "Pi 400") || io_strings.contains(text, "Compute Module 4")) { return pi_40(model, "bcm2711"); }
+        // the 40-pin bcm2835/2836/2837 boards, caught before the 26-pin checks below: "Raspberry Pi 2 Model B
+        // Rev 1.1" ends in "Rev 1.1", which contains "Model B Rev 1" - it is a 40-pin J8 board, not the 2012 26-pin one
+        if(io_strings.contains(text, "Pi 2") || io_strings.contains(text, "Pi 3") || io_strings.contains(text, "Zero")) { return pi_40(model, "bcm2835"); }
         if(io_strings.contains(text, "Model B Rev 1") || io_strings.contains(text, "Model A Rev 1")) { return pi_26(model, 1); }
         if((io_strings.contains(text, "Model B Rev 2") || io_strings.contains(text, "Model A Rev 2")) && !io_strings.contains(text, "Plus")) { return pi_26(model, 2); }
         if(io_strings.contains(text, "Model B Rev") || io_strings.contains(text, "Model A Rev")) { return pi_26(model, 2); }
